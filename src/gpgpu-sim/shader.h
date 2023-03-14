@@ -562,48 +562,24 @@ class swl_scheduler : public scheduler_unit {
 };
 
 // RLWS
+
 class rlws_scheduler : public scheduler_unit {
  public:
-  rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
-                Scoreboard *scoreboard, simt_stack **simt,
-                std::vector<shd_warp_t *> *warp, register_set *sp_out,
-                register_set *dp_out, register_set *sfu_out,
-                register_set *int_out, register_set *tensor_core_out,
-                std::vector<register_set *> &spec_cores_out,
-                register_set *mem_out, int id, memory_stats_t *m_memory_stats)
-      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
-                       sfu_out, int_out, tensor_core_out, spec_cores_out,
-                       mem_out, id) {
-    this->stats = stats;
-    this->shader = shader;
-    this->m_memory_stats = m_memory_stats;
-
-    actions = {NO_OP, ALU_OP, SP_OP, SFU_OP, LOAD_OP, STORE_OP};
-
-    num_of_actions = int(actions.size());
-    num_of_states = 6;
-
-    learning_rate = 0.09;
-    exploration_rate = 0.04;
-    discount_factor = 0.95;
-
-    //TODO:  Initialize the weight vector with randoms
-    weights = std::vector<std::vector<double>>(num_of_actions, std::vector<double>(num_of_states, 0));
-    features = std::vector<long>(num_of_states);
-
-    //TODO:  Why??! I guess it should be weights . features
-    //q_value_past = 1 / (1 - discount_factor);
-    this->init_weights(weights, 10);
-    this->q_value_past = 0;
-    std::vector<int> state_values(this->num_of_states,0)
-    this->compute_q_values_at_idx(this->q_value_past, state_values);
-  }
+  enum custom_pipeline {
+    NO,
+    SP,
+    SFU,
+    GMEM,
+    STCMEM,
+    OTHER
+  };
 
   shader_core_stats *stats;
   shader_core_ctx *shader;
-  memory_stats_t *m_memory_stats;
+  Scoreboard *scoreboard;
+  int id;
 
-  std::vector<uarch_op_t> actions;
+  std::vector<custom_pipeline> actions;
 
   int num_of_actions;
   int num_of_states;
@@ -612,36 +588,91 @@ class rlws_scheduler : public scheduler_unit {
   double exploration_rate;
   double discount_factor;
 
-  std::vector<std::vector<double>> weights; // same weights updated across kernels
-  std::vector<long> features;
+  double step;
 
-  double q_value_past;
-  double q_value_current;
+  std::vector<std::vector<int>> weights;
+  std::vector<int> state_values;
+
+  int q_value_past;
+  int q_value_current;
   int action_index;
 
-  bool should_explore();
+  rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                   Scoreboard *scoreboard, simt_stack **simt,
+                   std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                   register_set *dp_out, register_set *sfu_out,
+                   register_set *int_out, register_set *tensor_core_out,
+                   std::vector<register_set *> &spec_cores_out,
+                   register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->stats = stats;
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+    this->id = id;
+
+    actions = {NO, SP, SFU, GMEM, STCMEM, OTHER};
+
+    num_of_actions = int(actions.size());
+    num_of_states = 8;
+
+    learning_rate = 0.09;
+    exploration_rate = 0.04;
+    discount_factor = 0.95;
+
+    step = 0.000001;
+
+    weights = std::vector<std::vector<int>>(num_of_actions, std::vector<int>(num_of_states, 0));
+
+    //this->init_weights(weights, 10)
+    
+    for (int i = 0; i < (int) weights.size(); i++) {
+      for (int j = 0; j < (int) weights[0].size(); j++) {
+        int range = 1 << 4;
+        weights[i][j] = std::rand() % (range * 2 + 1) - range;
+      }
+    }
+
+    state_values = std::vector<int>(num_of_states, 0);
+
+    q_value_past = 1 / (1 - discount_factor);
+}
+
+  // weights and q values
   void update_weights(int reward);
-  int get_best_action_index(std::vector<double>& q_values);
-  void compute_q_value_at_idx(double &q_value, std::vector<int> &state_values);
-  void compute_q_values(std::vector<double>& q_values, std::vector<int>& state_values);
-  int apply_feature_function(int value);
-  int get_random_action_index();
-  std::vector<int> get_updated_state_values();
-  int get_bucket(double value, int num_of_buckets, int max_value);
+  void compute_q_values(std::vector<int>& q_values);
+
+  // state values
+  void update_state_values();
+
   double get_avg_global_mem_latency();
   double get_l2_miss_percent();
+  double get_num_warps_with_next_inst_as_mem_inst();
+  double get_num_warps_with_ready_alu_inst();
+  double get_num_mem_inst_exec_on_gpu();
+  double get_l1d_miss_percent();
+  double get_num_inst_issued_per_l1d_miss();
+
+  // utility functions
+  bool should_explore();
+  int get_random_action_index();
+  int get_best_action_index(std::vector<int>& q_values);
+  int get_bucket(double value, int num_of_buckets, int max_value);
+  rlws_scheduler::custom_pipeline get_pipeline(op_type op);
+
 
   virtual ~rlws_scheduler() {}
   virtual void order_warps();
   virtual void done_adding_supervised_warps() {
-    if (!m_supervised_warps.empty()) {
-      m_last_supervised_issued = m_supervised_warps.begin();
-    }
+    m_last_supervised_issued = m_supervised_warps.begin();
   }
-  virtual void do_on_warp_issued(unsigned warp_id, unsigned num_issued,
-      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
 
-  // Helper method
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+       // Helper method
   int base_2_random_number_generator(int maximum)
   {
     std::srand(std::time(nullptr));
@@ -660,6 +691,7 @@ class rlws_scheduler : public scheduler_unit {
     }
   }
 };
+
 // end RLWS
 
 class opndcoll_rfu_t {  // operand collector based register file unit
@@ -1946,6 +1978,8 @@ class shader_core_stats : public shader_core_stats_pod {
   friend class scheduler_unit;
   friend class TwoLevelScheduler;
   friend class LooseRoundRobbinScheduler;
+
+  friend class rlws_scheduler;
 };
 
 class memory_config;
@@ -2366,6 +2400,8 @@ class shader_core_ctx : public core_t {
   unsigned int m_occupied_ctas;
   std::bitset<MAX_THREAD_PER_SM> m_occupied_hwtid;
   std::map<unsigned int, unsigned int> m_occupied_cta_to_hwtid;
+
+  friend class rlws_scheduler;
 };
 
 class exec_shader_core_ctx : public shader_core_ctx {
@@ -2461,6 +2497,8 @@ class simt_core_cluster {
   unsigned m_cta_issue_next_core;
   std::list<unsigned> m_core_sim_order;
   std::list<mem_fetch *> m_response_fifo;
+
+  friend class rlws_scheduler;
 };
 
 class exec_simt_core_cluster : public simt_core_cluster {
