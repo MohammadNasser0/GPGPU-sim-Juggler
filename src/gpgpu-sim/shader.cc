@@ -1639,7 +1639,7 @@ void rlws_scheduler::do_on_warp_issued(
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
   int reward;
 
-  //TODO: reward 0 or 1
+  // TODO: reward 0 or 1
   if (num_issued == 0) {
     //    printf("Penalty ");
     reward = -1000;  //-(1 << 4);
