@@ -1438,7 +1438,7 @@ void scheduler_unit::cycle() {
   // for RLWS (might cause problems for other
   //           warp schedulers)
   if (!issued_inst) {
-    do_on_warp_issued((unsigned)0, (unsigned)0,
+    rlws_scheduler::do_on_warp_issued((unsigned)0, (unsigned)0,
                       m_next_cycle_prioritized_warps.begin());
   }
 }
@@ -1611,7 +1611,7 @@ void rlws_scheduler::order_warps() {
   custom_pipeline action = actions[action_index];
   q_value_current = q_values[action_index];
 
-  printf("%d ", action);
+  //printf("%d ", action);
   //  printf("%d ", q_value_current);
   //  printf("%d ", q_value_past);
 
@@ -1638,11 +1638,11 @@ void rlws_scheduler::do_on_warp_issued(
     unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
   int reward;
-
+  std::cout << "RLWS: do_on_warp_issued" << std::endl;
   // TODO: reward 0 or 1
   if (num_issued == 0) {
     //    printf("Penalty ");
-    reward = -1000;  //-(1 << 4);
+    reward = 0;  //-(1 << 4);
   } else {
     scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     printf("REWARD ");
@@ -1655,7 +1655,7 @@ void rlws_scheduler::do_on_warp_issued(
 
 // TODO: maintian delta equation
 void rlws_scheduler::update_weights(int reward) {
-  double delta = reward;  // + discount_factor * q_value_current - q_value_past;
+  double delta = reward + discount_factor * q_value_current - q_value_past;
   int alpha_delta = static_cast<int>(learning_rate * delta);
   //  int alpha_delta = static_cast<int>(delta);
   q_value_current += alpha_delta;
@@ -1945,7 +1945,6 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(op_type op) {
     return rlws_scheduler::custom_pipeline::OTHER;
   }
 }
-
 // end RLWS
 
 void shader_core_ctx::read_operands() {}
