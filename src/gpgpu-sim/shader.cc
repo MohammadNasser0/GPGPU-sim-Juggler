@@ -166,18 +166,17 @@ void shader_core_ctx::create_schedulers() {
   // must currently occur after all inputs have been initialized.
   std::string sched_config = m_config->gpgpu_scheduler_string;
   const concrete_scheduler scheduler =
-      sched_config.find("lrr") != std::string::npos
-          ? CONCRETE_SCHEDULER_LRR
-          : sched_config.find("two_level_active") != std::string::npos
-                ? CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE
-                : sched_config.find("gto") != std::string::npos
-                      ? CONCRETE_SCHEDULER_GTO
-                      : sched_config.find("old") != std::string::npos
-                            ? CONCRETE_SCHEDULER_OLDEST_FIRST
-                            : sched_config.find("warp_limiting") !=
-                                      std::string::npos
-                                  ? CONCRETE_SCHEDULER_WARP_LIMITING
-                                  : NUM_CONCRETE_SCHEDULERS;
+      sched_config.find("lrr") != std::string::npos ? CONCRETE_SCHEDULER_LRR
+      : sched_config.find("two_level_active") != std::string::npos
+          ? CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE
+      : sched_config.find("gto") != std::string::npos ? CONCRETE_SCHEDULER_GTO
+      : sched_config.find("old") != std::string::npos
+          ? CONCRETE_SCHEDULER_OLDEST_FIRST
+      : sched_config.find("warp_limiting") != std::string::npos
+          ? CONCRETE_SCHEDULER_WARP_LIMITING
+      : sched_config.find("rlws") != std::string::npos
+          ? CONCRETE_SCHEDULER_RLWS
+          : NUM_CONCRETE_SCHEDULERS;
   assert(scheduler != NUM_CONCRETE_SCHEDULERS);
 
   for (unsigned i = 0; i < m_config->gpgpu_num_sched_per_core; i++) {
@@ -222,6 +221,15 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
         break;
+      case CONCRETE_SCHEDULER_RLWS:
+        schedulers.push_back(new rlws_scheduler(
+            m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
+            &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
+            &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
+            &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
+            &m_pipeline_reg[ID_OC_MEM], i, gpu->m_memory_stats));
+        break;
+
       default:
         abort();
     };
@@ -1568,6 +1576,193 @@ void swl_scheduler::order_warps() {
     abort();
   }
 }
+
+// RLWS
+void rlws_scheduler::order_warps() {
+  std::vector<int> state_values = rlws_scheduler::get_updated_state_values();
+
+  std::vector<double> q_values(num_of_actions, 0);
+
+  if (rlws_scheduler::should_explore()) {
+    action_index = rlws_scheduler::get_random_action_index();
+  } else {
+    compute_q_values(q_values, state_values);
+    action_index = rlws_scheduler::get_best_action_index(q_values);
+  }
+
+  uarch_op_t action = actions[action_index];
+  q_value_current = q_values[action_index];
+
+  m_next_cycle_prioritized_warps.clear();
+
+  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+       iter != m_supervised_warps.end(); iter++) {
+    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+    if (inst && inst->op == action) {
+      m_next_cycle_prioritized_warps.push_back(*iter);
+    }
+  }
+}
+
+void rlws_scheduler::do_on_warp_issued(
+    unsigned warp_id, unsigned num_issued,
+    const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
+  scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+
+  int reward;
+
+  if (!(*prioritized_iter) || (*prioritized_iter)->waiting()) {
+    reward = 0;
+  } else {
+    reward = 1;
+  }
+
+  rlws_scheduler::update_weights(reward);
+  q_value_past = q_value_current;
+}
+
+bool rlws_scheduler::should_explore() {
+  std::srand(std::time(nullptr));
+  double random_number = ((double)std::rand() / RAND_MAX);
+
+  if (random_number <= exploration_rate) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+void rlws_scheduler::update_weights(int reward) {
+  double delta = reward + discount_factor * q_value_current - q_value_past;
+
+  for (int i = 0; i < num_of_states; i++) {
+    weights[action_index][i] += learning_rate * delta * features[i];
+  }
+}
+
+int rlws_scheduler::get_best_action_index(std::vector<double> &q_values) {
+  auto max_element_iterator =
+      std::max_element(q_values.begin(), q_values.end());
+  int max_element_index = max_element_iterator - q_values.begin();
+
+  return max_element_index;
+}
+
+
+void rlws_scheduler::compute_q_value_at_idx(double &q_value, std::vector<int> &state_values) {
+    for (int j = 0; j < num_of_states; j++) {
+      features[j] = rlws_scheduler::apply_feature_function(state_values[j]);
+      q_value += weights[idx][j] * features[j];
+    }
+}
+
+void rlws_scheduler::compute_q_values(std::vector<double> &q_values,
+                                      std::vector<int> &state_values) {
+  for (int i = 0; i < num_of_actions; i++) {
+    this->compute_q_values_at_idx(q_values[i], state_values);
+  }
+}
+
+int rlws_scheduler::apply_feature_function(int value) {
+  int result = 1 >> value;
+
+  return result;
+}
+
+int rlws_scheduler::get_random_action_index() {
+  std::srand(std::time(nullptr));
+  int random_index = std::rand() % actions.size();
+
+  return random_index;
+}
+
+// TODO: Why only 4 states used? conside using all the mentioned (8)
+std::vector<int> rlws_scheduler::get_updated_state_values() {
+  double avg_global_mem_latency = rlws_scheduler::get_avg_global_mem_latency();
+  double l2_miss_percent = rlws_scheduler::get_l2_miss_percent();
+
+  //  double l1d_miss_percent = 100 * ((double)
+  //  shader->m_ldst_unit->get_cache_stats()->get_sub_stats()->misses /
+  //  shader->m_ldst_unit->get_cache_stats()->get_sub_stats()->accesses); double
+  //  num_inst_issued_per_l1d_miss = static_cast<double>(stats->m_num_sim_winsn)
+  //  / shader->m_ldst_unit->get_cache_stats()->get_sub_stats()->misses;
+
+  double num_warps_with_next_mem_inst = 0;
+  double num_warps_ready_alu_inst = 0;
+
+  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+       iter != m_supervised_warps.end(); iter++) {
+    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+
+    if (inst && inst->op == LOAD_OP || inst->op == STORE_OP) {
+      num_warps_with_next_mem_inst += 1;
+    }
+
+    if ((*iter) && !(*iter)->waiting() && inst && inst->op == ALU_OP) {
+      num_warps_ready_alu_inst += 1;
+    }
+  }
+
+  std::vector<int> state_values(num_of_states);
+
+  // TODO: Why only 4 used? conside using all the mentioned (8)
+  state_values[0] = rlws_scheduler::get_bucket(avg_global_mem_latency, 2, 800);
+  state_values[1] = rlws_scheduler::get_bucket(l2_miss_percent, 2, 100);
+  //  state_values[2] = rlws_scheduler::get_bucket(l1d_miss_percent, 8, 100);
+  //  state_values[3] = rlws_scheduler::get_bucket(num_inst_issued_per_l1d_miss,
+  //  4, 100);
+  state_values[4] =
+      rlws_scheduler::get_bucket(num_warps_with_next_mem_inst, 4, 24);
+  state_values[5] = rlws_scheduler::get_bucket(num_warps_ready_alu_inst, 4, 24);
+
+  return state_values;
+}
+
+// TODO: The bucket size is generated with genetic, so we need to simulate it in
+// better way
+int rlws_scheduler::get_bucket(double value, int num_of_buckets,
+                               int max_value) {
+  int bucket_size = max_value / num_of_buckets;
+
+  for (int bucket_index = 0, bucket_upper_bound = bucket_size;
+       bucket_index < num_of_buckets;
+       bucket_index++, bucket_upper_bound += bucket_size) {
+    if (value < bucket_upper_bound) {
+      return bucket_index;
+    }
+  }
+
+  return num_of_buckets - 1;
+}
+
+double rlws_scheduler::get_avg_global_mem_latency() {
+  double averagemflatency =
+      (double)m_memory_stats->mf_total_lat / m_memory_stats->num_mfs;
+  double avg_icnt2mem_latency =
+      (double)m_memory_stats->tot_icnt2mem_latency / m_memory_stats->num_mfs;
+  double avg_mrq_latency =
+      (double)m_memory_stats->tot_mrq_latency / m_memory_stats->tot_mrq_num;
+  double avg_icnt2sh_latency =
+      (double)m_memory_stats->tot_icnt2sh_latency / m_memory_stats->num_mfs;
+
+  double avg_global_mem_latency = averagemflatency + avg_icnt2mem_latency +
+                                  avg_mrq_latency + avg_icnt2sh_latency;
+
+  return avg_global_mem_latency;
+}
+
+double rlws_scheduler::get_l2_miss_percent() {
+  double misses =
+      (double)m_memory_stats->L2_read_miss + m_memory_stats->L2_write_miss;
+  double hits =
+      (double)m_memory_stats->L2_read_hit + m_memory_stats->L2_write_hit;
+
+  double l2_miss_percent = 100 * (misses / (misses + hits));
+
+  return l2_miss_percent;
+}
+
+// end RLWS
 
 void shader_core_ctx::read_operands() {}
 

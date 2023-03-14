@@ -42,6 +42,7 @@
 #include <set>
 #include <utility>
 #include <vector>
+#include <ctime>
 
 //#include "../cuda-sim/ptx.tab.h"
 
@@ -320,6 +321,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE,
   CONCRETE_SCHEDULER_WARP_LIMITING,
   CONCRETE_SCHEDULER_OLDEST_FIRST,
+  CONCRETE_SCHEDULER_RLWS,
   NUM_CONCRETE_SCHEDULERS
 };
 
@@ -558,6 +560,107 @@ class swl_scheduler : public scheduler_unit {
   scheduler_prioritization_type m_prioritization;
   unsigned m_num_warps_to_limit;
 };
+
+// RLWS
+class rlws_scheduler : public scheduler_unit {
+ public:
+  rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                Scoreboard *scoreboard, simt_stack **simt,
+                std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                register_set *dp_out, register_set *sfu_out,
+                register_set *int_out, register_set *tensor_core_out,
+                std::vector<register_set *> &spec_cores_out,
+                register_set *mem_out, int id, memory_stats_t *m_memory_stats)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->stats = stats;
+    this->shader = shader;
+    this->m_memory_stats = m_memory_stats;
+
+    actions = {NO_OP, ALU_OP, SP_OP, SFU_OP, LOAD_OP, STORE_OP};
+
+    num_of_actions = int(actions.size());
+    num_of_states = 6;
+
+    learning_rate = 0.09;
+    exploration_rate = 0.04;
+    discount_factor = 0.95;
+
+    //TODO:  Initialize the weight vector with randoms
+    weights = std::vector<std::vector<double>>(num_of_actions, std::vector<double>(num_of_states, 0));
+    features = std::vector<long>(num_of_states);
+
+    //TODO:  Why??! I guess it should be weights . features
+    //q_value_past = 1 / (1 - discount_factor);
+    this->init_weights(weights, 10);
+    this->q_value_past = 0;
+    std::vector<int> state_values(this->num_of_states,0)
+    this->compute_q_values_at_idx(this->q_value_past, state_values);
+  }
+
+  shader_core_stats *stats;
+  shader_core_ctx *shader;
+  memory_stats_t *m_memory_stats;
+
+  std::vector<uarch_op_t> actions;
+
+  int num_of_actions;
+  int num_of_states;
+
+  double learning_rate;
+  double exploration_rate;
+  double discount_factor;
+
+  std::vector<std::vector<double>> weights; // same weights updated across kernels
+  std::vector<long> features;
+
+  double q_value_past;
+  double q_value_current;
+  int action_index;
+
+  bool should_explore();
+  void update_weights(int reward);
+  int get_best_action_index(std::vector<double>& q_values);
+  void compute_q_value_at_idx(double &q_value, std::vector<int> &state_values);
+  void compute_q_values(std::vector<double>& q_values, std::vector<int>& state_values);
+  int apply_feature_function(int value);
+  int get_random_action_index();
+  std::vector<int> get_updated_state_values();
+  int get_bucket(double value, int num_of_buckets, int max_value);
+  double get_avg_global_mem_latency();
+  double get_l2_miss_percent();
+
+  virtual ~rlws_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    if (!m_supervised_warps.empty()) {
+      m_last_supervised_issued = m_supervised_warps.begin();
+    }
+  }
+  virtual void do_on_warp_issued(unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+
+  // Helper method
+  int base_2_random_number_generator(int maximum)
+  {
+    std::srand(std::time(nullptr));
+    int random = std::rand() % maximum;
+    return (int) pow(2, random);
+  }
+
+  void init_weights(std::vector<std::vector<double>> &weights, int maximum)
+  {
+    for (int i = 0; i < num_of_actions; i++) 
+    {
+      for (int j = 0; j < num_of_states; j++) 
+      {
+        weights[i][j] = this->base_2_random_number_generator(maximum);
+      }
+    }
+  }
+};
+// end RLWS
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
