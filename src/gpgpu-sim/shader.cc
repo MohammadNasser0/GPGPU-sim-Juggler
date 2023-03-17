@@ -1437,8 +1437,9 @@ void scheduler_unit::cycle() {
 
   // for RLWS (might cause problems for other warp schedulers)
   // Fixed
-  if (!issued_inst && m_shader->m_config->gpgpu_scheduler_string.find("rlws") != std::string::npos) {
-    rlws_scheduler::do_on_warp_issued((unsigned)0, (unsigned)0,
+  std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
+  if (!issued_inst && sched_config.find("rlws") != std::string::npos) {
+    do_on_warp_issued((unsigned)0, (unsigned)0,
                       m_next_cycle_prioritized_warps.begin());
   }
 }
