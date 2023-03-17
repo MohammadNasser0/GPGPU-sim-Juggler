@@ -36,7 +36,9 @@
 #include <stdlib.h>
 #include <algorithm>
 #include <bitset>
-#include <random>
+#include <cstdlib>
+#include <ctime>
+#include <thread>
 #include <deque>
 #include <list>
 #include <map>
@@ -83,22 +85,6 @@ enum exec_unit_type_t {
   TENSOR = 6,
   SPECIALIZED = 7
 };
-
-namespace random {
-  int random_int(int n) {
-    std::random_device rd;
-    std::mt19937 eng(rd());
-    std::uniform_int_distribution<> dist(0, n);
-    return dist(eng);
-  }
-
-  double random_double(int n) {
-    std::random_device rd;
-    std::mt19937 eng(rd());
-    std::uniform_real_distribution<> dist(0, n);
-    return dist(eng);
-  }
-}  // namespace random
 
 class thread_ctx_t {
  public:
