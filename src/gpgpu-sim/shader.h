@@ -620,7 +620,7 @@ class rlws_scheduler : public scheduler_unit {
     weights = std::vector<std::vector<int>>(num_of_actions,
                                             std::vector<int>(num_of_states, 0));
 
-    this->init_weights(weights, 10)
+    this->init_weights(weights, 10);
 
     //for (int i = 0; i < (int)weights.size(); i++) {
     //  for (int j = 0; j < (int)weights[0].size(); j++) {
@@ -668,7 +668,7 @@ class rlws_scheduler : public scheduler_unit {
       const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
   // Helper method
   int base_2_random_number_generator(int maximum) {
-    std::srand(std::time(nullptr));
+    std::srand(std::time(0));
     int random = std::rand() % maximum;
     return (int)pow(2, random);
   }
