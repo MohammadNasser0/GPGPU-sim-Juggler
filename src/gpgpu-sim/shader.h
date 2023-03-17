@@ -673,7 +673,7 @@ class rlws_scheduler : public scheduler_unit {
     return (int)pow(2, random);
   }
 
-  void init_weights(std::vector<std::vector<double>> &weights, int maximum) {
+  void init_weights(std::vector<std::vector<int>> &weights, int maximum) {
     for (int i = 0; i < num_of_actions; i++) {
       for (int j = 0; j < num_of_states; j++) {
         weights[i][j] = this->base_2_random_number_generator(maximum);
