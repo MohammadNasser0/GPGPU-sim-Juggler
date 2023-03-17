@@ -36,9 +36,9 @@
 #include <stdlib.h>
 #include <algorithm>
 #include <bitset>
-#include <cstdlib>
-#include <ctime>
+#include <chrono>
 #include <thread>
+#include <random>
 #include <deque>
 #include <list>
 #include <map>

@@ -1890,7 +1890,8 @@ double rlws_scheduler::get_num_inst_issued_per_l1d_miss() {
 }
 
 bool rlws_scheduler::should_explore() {
-  unsigned int seed = std::time(0) + std::hash<std::thread::id>{}(std::this_thread::get_id());
+  auto seed = std::chrono::high_resolution_clock::now().time_since_epoch().count() 
+                + std::hash<std::thread::id>()(std::this_thread::get_id());
   double random_number = ((double)rand_r(&seed) / (double)RAND_MAX);
 
   if (random_number <= exploration_rate) {
@@ -1901,9 +1902,10 @@ bool rlws_scheduler::should_explore() {
 }
 
 int rlws_scheduler::get_random_action_index() {
-  unsigned int seed = std::time(0) + std::hash<std::thread::id>{}(std::this_thread::get_id());
+  auto seed = std::chrono::high_resolution_clock::now().time_since_epoch().count() 
+                + std::hash<std::thread::id>()(std::this_thread::get_id());
+  
   int random_index = rand_r(&seed) % num_of_actions;
-
   return random_index;
 }
 
