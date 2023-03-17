@@ -620,14 +620,14 @@ class rlws_scheduler : public scheduler_unit {
     weights = std::vector<std::vector<int>>(num_of_actions,
                                             std::vector<int>(num_of_states, 0));
 
-    this->init_weights(weights, 10);
+    //this->init_weights(weights, 10);
 
-    //for (int i = 0; i < (int)weights.size(); i++) {
-    //  for (int j = 0; j < (int)weights[0].size(); j++) {
-    //    int range = 1 << 4;
-    //    weights[i][j] = std::rand() % (range * 2 + 1) - range;
-    //  }
-    //}
+    for (int i = 0; i < (int)weights.size(); i++) {
+      for (int j = 0; j < (int)weights[0].size(); j++) {
+        int range = 1 << 4;
+        weights[i][j] = std::rand() % (range * 2 + 1) - range;
+      }
+    }
 
     state_values = std::vector<int>(num_of_states, 0);
 
