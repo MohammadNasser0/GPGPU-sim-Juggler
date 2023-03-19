@@ -1592,10 +1592,12 @@ void rlws_scheduler::order_warps() {
     // phase 1
     learning_rate -= step;
     discount_factor -= step;
+    exploration_rate -= step;
   } else {
     // phase 2
-    learning_rate = 0.09;
-    discount_factor = 0.95;
+    learning_rate = 0.1;
+    discount_factor = 0.975;
+    exploration_rate = 0.7;
   }
 
   rlws_scheduler::update_state_values();
@@ -1656,7 +1658,7 @@ void rlws_scheduler::do_on_warp_issued(
 
 // TODO: maintian delta equation
 void rlws_scheduler::update_weights(int reward) {
-  double delta = reward + discount_factor * q_value_current - q_value_past;
+  double delta = reward;// + discount_factor * q_value_current - q_value_past;
   int alpha_delta = static_cast<int>(learning_rate * delta);
   //  int alpha_delta = static_cast<int>(delta);
   q_value_current += alpha_delta;
