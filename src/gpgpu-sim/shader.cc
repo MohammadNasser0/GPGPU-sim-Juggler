@@ -1591,10 +1591,10 @@ void rlws_scheduler::order_warps() {
           ->get_more_cta_left()) {
     // phase 1
     double new_lr = learning_rate - step;
-    learning_rate = step if new_lr <= 0 else new_lr;
+    learning_rate = new_lr <= 0 ? step : new_lr;
 
     double new_dc = discount_factor - step;
-    discount_factor = step if new_dc <= 0 else new_dc;
+    discount_factor = new_dc <= 0 ? step : new_dc;
   } else {
     // phase 2
     learning_rate = 0.1;
