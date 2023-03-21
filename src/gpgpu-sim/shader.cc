@@ -1437,8 +1437,8 @@ void scheduler_unit::cycle() {
 
   // for RLWS (might cause problems for other warp schedulers)
   // Fixed
-  //std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
-  if (!issued_inst /*&& sched_config.find("rlws") != std::string::npos*/) {
+  std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
+  if (!issued_inst && sched_config.find("rlws") != std::string::npos) {
     do_on_warp_issued((unsigned)0, (unsigned)0,
                       m_next_cycle_prioritized_warps.begin());
   }
@@ -1590,14 +1590,15 @@ void rlws_scheduler::order_warps() {
   if (scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu
           ->get_more_cta_left()) {
     // phase 1
-    learning_rate -= step;
-    discount_factor -= step;
-    exploration_rate -= step;
+    new_lr = learning_rate - step;
+    learning_rate = step if (new_lr <= 0) else new_lr;
+
+    new_dc = discount_factor - step;
+    discount_factor = step if (new_dc <= 0) else new_dc;
   } else {
     // phase 2
     learning_rate = 0.1;
     discount_factor = 0.975;
-    exploration_rate = 0.7;
   }
 
   rlws_scheduler::update_state_values();

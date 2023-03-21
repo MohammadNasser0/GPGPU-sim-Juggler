@@ -614,7 +614,7 @@ class rlws_scheduler : public scheduler_unit {
     num_of_states = 8;
 
     learning_rate = 0.1;
-    exploration_rate = 0.7;
+    exploration_rate = 0.4;
     discount_factor = 0.975;
 
     step = 0.0001;
