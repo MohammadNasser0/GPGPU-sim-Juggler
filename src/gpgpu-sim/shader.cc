@@ -1590,10 +1590,10 @@ void rlws_scheduler::order_warps() {
   if (scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu
           ->get_more_cta_left()) {
     // phase 1
-    new_lr = learning_rate - step;
+    double new_lr = learning_rate - step;
     learning_rate = step if (new_lr <= 0) else new_lr;
 
-    new_dc = discount_factor - step;
+    double new_dc = discount_factor - step;
     discount_factor = step if (new_dc <= 0) else new_dc;
   } else {
     // phase 2
