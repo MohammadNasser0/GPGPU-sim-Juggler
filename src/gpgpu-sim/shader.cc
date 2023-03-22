@@ -1935,7 +1935,7 @@ int rlws_scheduler::get_bucket(double value, int num_of_buckets,
 }
 
 rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
-    warp_inst_t &inst) {
+    const warp_inst_t &inst) {
   rlws_scheduler::custom_pipeline pipline;
   switch (inst.op) {
     case LOAD_OP:
