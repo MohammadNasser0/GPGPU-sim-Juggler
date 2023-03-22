@@ -656,7 +656,7 @@ class rlws_scheduler : public scheduler_unit {
   int get_random_action_index();
   int get_best_action_index(std::vector<int> &q_values);
   int get_bucket(double value, int num_of_buckets, int max_value);
-  rlws_scheduler::custom_pipeline get_pipeline(op_type op);
+  rlws_scheduler::custom_pipeline get_pipeline(warp_inst_t &inst);
 
   virtual ~rlws_scheduler() {}
   virtual void order_warps();
