@@ -1628,7 +1628,7 @@ void rlws_scheduler::order_warps() {
       bool is_valid = (*iter)->ibuffer_next_valid();
       if (inst && is_valid) {
         op_type op = inst->op;
-        custom_pipeline warp_pipeline = rlws_scheduler::get_pipeline(inst);
+        custom_pipeline warp_pipeline = rlws_scheduler::get_pipeline(*inst);
 
         if (warp_pipeline == action) {
           warps_with_chosen_action.push_back(*iter);
