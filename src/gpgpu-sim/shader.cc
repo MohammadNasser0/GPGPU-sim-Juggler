@@ -1942,7 +1942,7 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     case STORE_OP:
     case TENSOR_CORE_LOAD_OP:
     case TENSOR_CORE_STORE_OP:
-    case MEMORY_BARRIER_OP:
+    case MEMORY_BARRIER_OP: {
       if (inst.space.get_type() == const_space ||
           inst.space.get_type() == param_space_kernel ||
           inst.space.get_type() == tex_space ||
@@ -1956,13 +1956,15 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
         printf("%s\n", s.c_str());
       }
       break;
+    }
     case SFU_OP:
     case ALU_SFU_OP:
-    case DP_OP:
+    case DP_OP: {
       pipline = rlws_scheduler::custom_pipeline::SFU;
       std::string s = "SFU";
       printf("%s\n", s.c_str());
       break;
+    }
     case ALU_OP:
     case SP_OP:
     case INTP_OP:
@@ -1970,16 +1972,18 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     case BARRIER_OP:
     case CALL_OPS:
     case RET_OPS:
-    case EXIT_OPS:
+    case EXIT_OPS: {
       std::string s = "SP";
       printf("%s\n", s.c_str());
       pipline = rlws_scheduler::custom_pipeline::SP;
       break;
-    default:
+    }
+    default: {
       std::string s = "OTHER";
       printf("%s\n", s.c_str());
       pipline = rlws_scheduler::custom_pipeline::OTHER;
       break;
+    }
   }
   return pipline;
 }
