@@ -1615,41 +1615,45 @@ void rlws_scheduler::order_warps() {
   custom_pipeline action = actions[action_index];
   q_value_current = q_values[action_index];
 
-  //printf("%d ", action);
-  //  printf("%d ", q_value_current);
-  //  printf("%d ", q_value_past);
+  // printf("%d ", action);
+  //   printf("%d ", q_value_current);
+  //   printf("%d ", q_value_past);
 
   std::vector<shd_warp_t *> warps_with_chosen_action;
+  m_next_cycle_prioritized_warps.clear();
+  if (action != rlws_scheduler::custom_pipeline::NO) {
+    for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+         iter != m_supervised_warps.end(); iter++) {
+      const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+      bool is_valid = (*iter)->ibuffer_next_valid();
+      if (inst && is_valid) {
+        op_type op = inst->op;
+        custom_pipeline warp_pipeline = rlws_scheduler::get_pipeline(inst);
 
-  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
-       iter != m_supervised_warps.end(); iter++) {
-    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
-    if (inst) {
-      op_type op = inst->op;
-      custom_pipeline warp_pipeline = rlws_scheduler::get_pipeline(op);
-
-      if (warp_pipeline == action) {
-        warps_with_chosen_action.push_back(*iter);
+        if (warp_pipeline == action) {
+          warps_with_chosen_action.push_back(*iter);
+        }
       }
     }
+    m_next_cycle_prioritized_warps = warps_with_chosen_action;
+  } else {
+    std::string s = "NO_OP";
+    printf("%s\n", s.c_str());
   }
-
-  m_next_cycle_prioritized_warps.clear();
-  m_next_cycle_prioritized_warps = warps_with_chosen_action;
 }
 
 void rlws_scheduler::do_on_warp_issued(
     unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
   int reward;
-  //std::cout << "RLWS: do_on_warp_issued" << std::endl;
-  // TODO: reward 0 or 1
+  // std::cout << "RLWS: do_on_warp_issued" << std::endl;
+  //  TODO: reward 0 or 1
   if (num_issued == 0) {
     //    printf("Penalty ");
     reward = 0;  //-(1 << 4);
   } else {
     scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
-    //printf("REWARD ");
+    // printf("REWARD ");
     reward = 1;  //(1 << 4);
   }
 
@@ -1659,7 +1663,7 @@ void rlws_scheduler::do_on_warp_issued(
 
 // TODO: maintian delta equation
 void rlws_scheduler::update_weights(int reward) {
-  double delta = reward;// + discount_factor * q_value_current - q_value_past;
+  double delta = reward + discount_factor * q_value_current - q_value_past;
   int alpha_delta = static_cast<int>(learning_rate * delta);
   //  int alpha_delta = static_cast<int>(delta);
   q_value_current += alpha_delta;
@@ -1930,21 +1934,54 @@ int rlws_scheduler::get_bucket(double value, int num_of_buckets,
   return num_of_buckets - 1;
 }
 
-rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(op_type op) {
-  if (op == NO_OP) {
-    return rlws_scheduler::custom_pipeline::NO;
-  } else if (op == ALU_OP || op == TENSOR_CORE_OP || op == SP_OP) {
-    return rlws_scheduler::custom_pipeline::SP;
-  } else if (op == SFU_OP || op == ALU_SFU_OP || op == DP_OP) {
-    return rlws_scheduler::custom_pipeline::SFU;
-  } else if (op == MEMORY_BARRIER_OP) {
-    return rlws_scheduler::custom_pipeline::GMEM;
-  } else if (op == LOAD_OP || op == STORE_OP || op == TENSOR_CORE_LOAD_OP ||
-             op == TENSOR_CORE_STORE_OP) {
-    return rlws_scheduler::custom_pipeline::STCMEM;
-  } else {
-    return rlws_scheduler::custom_pipeline::OTHER;
+rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
+    warp_inst_t &inst) {
+  rlws_scheduler::custom_pipeline pipline;
+  switch (inst.op) {
+    case LOAD_OP:
+    case STORE_OP:
+    case TENSOR_CORE_LOAD_OP:
+    case TENSOR_CORE_STORE_OP:
+    case MEMORY_BARRIER_OP:
+      if (inst.space.get_type() == const_space ||
+          inst.space.get_type() == param_space_kernel ||
+          inst.space.get_type() == tex_space ||
+          inst.space.get_type() == shared_space) {
+        pipline = rlws_scheduler::custom_pipeline::STCMEM;
+        std::string s = "STCMEM";
+        printf("%s\n", s.c_str());
+      } else {
+        pipline = rlws_scheduler::custom_pipeline::GMEM;
+        std::string s = "GMEM";
+        printf("%s\n", s.c_str());
+      }
+      break;
+    case SFU_OP:
+    case ALU_SFU_OP:
+    case DP_OP:
+      pipline = rlws_scheduler::custom_pipeline::SFU;
+      std::string s = "SFU";
+      printf("%s\n", s.c_str());
+      break;
+    case ALU_OP:
+    case SP_OP:
+    case INTP_OP:
+    case BRANCH_OP:
+    case BARRIER_OP:
+    case CALL_OPS:
+    case RET_OPS:
+    case EXIT_OPS:
+      std::string s = "SP";
+      printf("%s\n", s.c_str());
+      pipline = rlws_scheduler::custom_pipeline::SP;
+      break;
+    default:
+      std::string s = "OTHER";
+      printf("%s\n", s.c_str());
+      pipline = rlws_scheduler::custom_pipeline::OTHER;
+      break;
   }
+  return pipline;
 }
 // end RLWS
 
