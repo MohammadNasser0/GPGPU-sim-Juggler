@@ -1621,7 +1621,7 @@ void rlws_scheduler::order_warps() {
 
   std::vector<shd_warp_t *> warps_with_chosen_action;
   m_next_cycle_prioritized_warps.clear();
-  if (action != rlws_scheduler::custom_pipeline::NO) {
+  //if (action != rlws_scheduler::custom_pipeline::NO) {
     for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
          iter != m_supervised_warps.end(); iter++) {
       const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
@@ -1636,7 +1636,7 @@ void rlws_scheduler::order_warps() {
       }
     }
     m_next_cycle_prioritized_warps = warps_with_chosen_action;
-  }
+  //}
 }
 
 void rlws_scheduler::do_on_warp_issued(
@@ -1935,6 +1935,9 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     const warp_inst_t &inst) {
   rlws_scheduler::custom_pipeline pipline;
   switch (inst.op) {
+    case NO_OP:
+      pipline = rlws_scheduler::custom_pipeline::NO;
+      break;
     case LOAD_OP:
     case STORE_OP:
     case TENSOR_CORE_LOAD_OP:
