@@ -1597,8 +1597,8 @@ void rlws_scheduler::order_warps() {
     discount_factor = new_dc <= 0 ? step : new_dc;
   } else {
     // phase 2
-    learning_rate = 0.1;
-    discount_factor = 0.975;
+    learning_rate = 0.09;
+    discount_factor = 0.98;
   }
 
   rlws_scheduler::update_state_values();
