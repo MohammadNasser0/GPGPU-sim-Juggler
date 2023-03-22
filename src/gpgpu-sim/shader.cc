@@ -1636,9 +1636,6 @@ void rlws_scheduler::order_warps() {
       }
     }
     m_next_cycle_prioritized_warps = warps_with_chosen_action;
-  } else {
-    std::string s = "NO_OP";
-    printf("%s\n", s.c_str());
   }
 }
 
@@ -1948,12 +1945,8 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
           inst.space.get_type() == tex_space ||
           inst.space.get_type() == shared_space) {
         pipline = rlws_scheduler::custom_pipeline::STCMEM;
-        std::string s = "STCMEM";
-        printf("%s\n", s.c_str());
       } else {
         pipline = rlws_scheduler::custom_pipeline::GMEM;
-        std::string s = "GMEM";
-        printf("%s\n", s.c_str());
       }
       break;
     }
@@ -1961,8 +1954,6 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     case ALU_SFU_OP:
     case DP_OP: {
       pipline = rlws_scheduler::custom_pipeline::SFU;
-      std::string s = "SFU";
-      printf("%s\n", s.c_str());
       break;
     }
     case ALU_OP:
@@ -1973,14 +1964,10 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     case CALL_OPS:
     case RET_OPS:
     case EXIT_OPS: {
-      std::string s = "SP";
-      printf("%s\n", s.c_str());
       pipline = rlws_scheduler::custom_pipeline::SP;
       break;
     }
     default: {
-      std::string s = "OTHER";
-      printf("%s\n", s.c_str());
       pipline = rlws_scheduler::custom_pipeline::OTHER;
       break;
     }
