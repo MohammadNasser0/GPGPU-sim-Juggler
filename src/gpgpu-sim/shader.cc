@@ -1859,7 +1859,7 @@ double rlws_scheduler::get_num_warps_with_ready_alu_inst() {
        iter != m_supervised_warps.end(); iter++) {
     const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
 
-    if (!(*iter)->waiting() && inst && inst->valid && inst->op == ALU_OP) {
+    if (!(*iter)->waiting() && inst && inst->valid() && inst->op == ALU_OP) {
       num_warps_with_ready_alu_inst += 1;
     }
   }
@@ -1896,7 +1896,7 @@ double rlws_scheduler::get_l1d_miss_percent() {
   total_css.clear();
   css.clear();
   for (unsigned i = 0; i < this->shader->m_config->n_simt_clusters; i++) {
-    this->shader->m_cluster[i]->get_L1D_sub_stats(css);
+    this->shader->m_gpu->m_cluster[i]->get_L1D_sub_stats(css);
     total_css += css;
   }
 
