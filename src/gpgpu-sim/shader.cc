@@ -1788,9 +1788,9 @@ double rlws_scheduler::get_avg_global_mem_latency() {
     l2_css.clear();
     total_l2_css.clear();
 
-    for (unsigned i = 0; i < m_memory_config->m_n_mem_sub_partition; i++) {
-        m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
-        m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
+    for (unsigned i = 0; i < this->shader->m_memory_config->m_n_mem_sub_partition; i++) {
+        this->shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
+        this->shader->m_gpu->m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
         total_l2_css += l2_css;
     }
     return  ((double)total_l2_css.misses / (double)total_l2_css.accesses);
@@ -1895,8 +1895,8 @@ double rlws_scheduler::get_l1d_miss_percent() {
   struct cache_sub_stats css;
   total_css.clear();
   css.clear();
-  for (unsigned i = 0; i < m_shader_config->n_simt_clusters; i++) {
-    m_cluster[i]->get_L1D_sub_stats(css);
+  for (unsigned i = 0; i < this->shader->m_config->n_simt_clusters; i++) {
+    this->shader->m_cluster[i]->get_L1D_sub_stats(css);
     total_css += css;
   }
 
