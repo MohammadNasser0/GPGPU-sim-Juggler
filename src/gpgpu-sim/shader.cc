@@ -1605,7 +1605,7 @@ void rlws_scheduler::order_warps() {
 
   std::vector<int> q_values(num_of_actions, 0);
 
-  std::vector<custom_pipeline> available_pipeline;
+  std::vector<rlws_scheduler::custom_pipeline> available_pipeline;
   available_pipeline.push_back(rlws_scheduler::custom_pipeline::NO);
   for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
        iter != m_supervised_warps.end(); iter++) {
@@ -1626,7 +1626,7 @@ void rlws_scheduler::order_warps() {
     action_index = rlws_scheduler::get_best_action_index(q_values);
   }
 
-  custom_pipeline action = actions[action_index];
+  rlws_scheduler::custom_pipeline action = actions[action_index];
   q_value_current = q_values[action_index];
 
   m_next_cycle_prioritized_warps.clear();
@@ -1953,8 +1953,8 @@ bool rlws_scheduler::should_explore() {
   }
 }
 
-int rlws_scheduoer::get_random_available_pipline(
-    std::vector<custom_pipeline> piplines) {
+int rlws_scheduler::get_random_available_pipline(
+    std::vector<rlws_scheduler::custom_pipeline> piplines) {
   int random_index = std::rand() % piplines.size();
   return random_index;
 }

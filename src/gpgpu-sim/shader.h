@@ -653,7 +653,7 @@ class rlws_scheduler : public scheduler_unit {
 
   // utility functions
   bool should_explore();
-  int get_random_available_pipline(std::vector<custom_pipeline> piplines);
+  int get_random_available_pipline(std::vector<rlws_scheduler::custom_pipeline> piplines);
   int get_random_action_index();
   int get_best_action_index(std::vector<int> &q_values);
   int get_bucket(double value, int num_of_buckets, int max_value);
