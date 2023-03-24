@@ -1437,8 +1437,8 @@ void scheduler_unit::cycle() {
 
   // for RLWS (might cause problems for other warp schedulers)
   // Fixed
-  //std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
-  //if (!issued_inst && sched_config.find("rlws") != std::string::npos) {
+  // std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
+  // if (!issued_inst && sched_config.find("rlws") != std::string::npos) {
   //  do_on_warp_issued((unsigned)0, (unsigned)0,
   //                    m_next_cycle_prioritized_warps.begin());
   //}
@@ -1605,8 +1605,22 @@ void rlws_scheduler::order_warps() {
 
   std::vector<int> q_values(num_of_actions, 0);
 
-  if (rlws_scheduler::should_explore()) {
-    action_index = rlws_scheduler::get_random_action_index();
+  std::vector<custom_pipeline> available_pipeline;
+  available_pipeline.push_back(rlws_scheduler::custom_pipeline::NO);
+  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+       iter != m_supervised_warps.end(); iter++) {
+    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+    bool is_valid = (*iter)->ibuffer_next_valid();
+    if (inst && is_valid) {
+      op_type op = inst->op;
+      available_pipeline.push_back(rlws_scheduler::get_pipeline(*inst));
+    }
+  }
+
+  bool is_exploring = rlws_scheduler::should_explore();
+  if (is_exploring) {
+    action_index =
+        rlws_scheduler::get_random_available_pipline(available_pipeline);
   } else {
     rlws_scheduler::compute_q_values(q_values);
     action_index = rlws_scheduler::get_best_action_index(q_values);
@@ -1615,12 +1629,11 @@ void rlws_scheduler::order_warps() {
   custom_pipeline action = actions[action_index];
   q_value_current = q_values[action_index];
 
-  // printf("%d ", action);
-  //   printf("%d ", q_value_current);
-  //   printf("%d ", q_value_past);
+  m_next_cycle_prioritized_warps.clear();
+
+  printf("action %d ", action);
 
   std::vector<shd_warp_t *> warps_with_chosen_action;
-  m_next_cycle_prioritized_warps.clear();
   if (action != rlws_scheduler::custom_pipeline::NO) {
     for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
          iter != m_supervised_warps.end(); iter++) {
@@ -1628,15 +1641,19 @@ void rlws_scheduler::order_warps() {
       bool is_valid = (*iter)->ibuffer_next_valid();
       if (inst && is_valid) {
         op_type op = inst->op;
-        custom_pipeline warp_pipeline = rlws_scheduler::get_pipeline(*inst);
 
-        if (warp_pipeline == action) {
+        if (rlws_scheduler::get_pipeline(*inst) == action) {
           warps_with_chosen_action.push_back(*iter);
         }
       }
     }
-    m_next_cycle_prioritized_warps = warps_with_chosen_action;
   }
+  printf("size %d ", warps_with_chosen_action.size());
+  // printf("%d ", action);
+  //   printf("%d ", q_value_current);
+  //   printf("%d ", q_value_past);
+
+  m_next_cycle_prioritized_warps = warps_with_chosen_action;
 }
 
 void rlws_scheduler::do_on_warp_issued(
@@ -1780,20 +1797,21 @@ double rlws_scheduler::get_avg_global_mem_latency() {
   return avg_global_mem_latency;
 }
 
-//double rlws_scheduler::get_l2_miss_percent() {
-//  cache_stats l2_stats;
-//  struct cache_sub_stats l2_css;
-//  struct cache_sub_stats total_l2_css;
-//  l2_stats.clear();
-//  l2_css.clear();
-//  total_l2_css.clear();
-//  for (unsigned i = 0; i < this->shader->m_memory_config->m_n_mem_sub_partition; i++) {
-//      this->shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
-//      this->shader->m_gpu->m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
-//      total_l2_css += l2_css;
-//  }
-//  return  ((double)total_l2_css.misses / (double)total_l2_css.accesses);
-//}
+// double rlws_scheduler::get_l2_miss_percent() {
+//   cache_stats l2_stats;
+//   struct cache_sub_stats l2_css;
+//   struct cache_sub_stats total_l2_css;
+//   l2_stats.clear();
+//   l2_css.clear();
+//   total_l2_css.clear();
+//   for (unsigned i = 0; i <
+//   this->shader->m_memory_config->m_n_mem_sub_partition; i++) {
+//       this->shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
+//       this->shader->m_gpu->m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
+//       total_l2_css += l2_css;
+//   }
+//   return  ((double)total_l2_css.misses / (double)total_l2_css.accesses);
+// }
 
 double rlws_scheduler::get_l2_miss_percent() {
   auto simt_clusters =
@@ -1810,18 +1828,22 @@ double rlws_scheduler::get_l2_miss_percent() {
     }
 
     double cluster_write_misses =
-        (double)//simt_clusters[i].m_memory_stats->L2_read_miss +
-        simt_clusters[i].m_memory_stats->L2_write_miss;
+        (double)  // simt_clusters[i].m_memory_stats->L2_read_miss +
+        simt_clusters[i]
+            .m_memory_stats->L2_write_miss;
     double cluster_read_misses =
-        (double)//simt_clusters[i].m_memory_stats->L2_read_miss +
-        simt_clusters[i].m_memory_stats->L2_read_miss;
+        (double)  // simt_clusters[i].m_memory_stats->L2_read_miss +
+        simt_clusters[i]
+            .m_memory_stats->L2_read_miss;
 
     double cluster_write_hits =
-        (double)//simt_clusters[i].m_memory_stats->L2_read_miss +
-        simt_clusters[i].m_memory_stats->L2_write_hit;
+        (double)  // simt_clusters[i].m_memory_stats->L2_read_miss +
+        simt_clusters[i]
+            .m_memory_stats->L2_write_hit;
     double cluster_read_hits =
-        (double)//simt_clusters[i].m_memory_stats->L2_read_miss +
-        simt_clusters[i].m_memory_stats->L2_read_hit;
+        (double)  // simt_clusters[i].m_memory_stats->L2_read_miss +
+        simt_clusters[i]
+            .m_memory_stats->L2_read_hit;
 
     misses += cluster_write_misses + cluster_read_misses;
     hits += cluster_write_hits + cluster_read_hits;
@@ -1888,7 +1910,6 @@ double rlws_scheduler::get_num_mem_inst_exec_on_gpu() {
   return num_mem_inst_exec_on_gpu;
 }
 
-
 double rlws_scheduler::get_l1d_miss_percent() {
   struct cache_sub_stats total_css;
   struct cache_sub_stats css;
@@ -1900,14 +1921,14 @@ double rlws_scheduler::get_l1d_miss_percent() {
   }
 
   return ((double)total_css.misses / (double)total_css.accesses);
-  //unsigned misses = shader->m_threadState->n_l1_mis_ac;
-  //unsigned accesses = shader->m_threadState->n_l1_access_ac;
+  // unsigned misses = shader->m_threadState->n_l1_mis_ac;
+  // unsigned accesses = shader->m_threadState->n_l1_access_ac;
 
-  //if (accesses == 0) return 0;
+  // if (accesses == 0) return 0;
 
-  //double l1d_miss_percent = (double)misses / accesses;
+  // double l1d_miss_percent = (double)misses / accesses;
 
-  //return l1d_miss_percent;
+  // return l1d_miss_percent;
 }
 
 // TODO
@@ -1930,6 +1951,12 @@ bool rlws_scheduler::should_explore() {
   } else {
     return false;
   }
+}
+
+int rlws_scheduoer::get_random_available_pipline(
+    std::vector<custom_pipeline> piplines) {
+  int random_index = std::rand() % piplines.size();
+  return random_index;
 }
 
 int rlws_scheduler::get_random_action_index() {
