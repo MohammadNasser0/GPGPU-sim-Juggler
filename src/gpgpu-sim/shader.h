@@ -592,6 +592,7 @@ class rlws_scheduler : public scheduler_unit {
   int q_value_past;
   int q_value_current;
   int action_index;
+  int rl_reward;
 
   rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                  Scoreboard *scoreboard, simt_stack **simt,
@@ -614,7 +615,7 @@ class rlws_scheduler : public scheduler_unit {
     num_of_states = 8;
 
     learning_rate = 0.09;
-    exploration_rate = 0.7;
+    exploration_rate = 0.4;
     discount_factor = 0.98;
 
     step = 0.0001;
@@ -653,7 +654,8 @@ class rlws_scheduler : public scheduler_unit {
 
   // utility functions
   bool should_explore();
-  int get_random_available_pipline(std::vector<rlws_scheduler::custom_pipeline> piplines);
+  int get_random_available_pipeline(std::vector<rlws_scheduler::custom_pipeline> piplines);
+  int get_index(std::vector<rlws_scheduler::custom_pipeline> vec, rlws_scheduler::custom_pipeline val);
   int get_random_action_index();
   int get_best_action_index(std::vector<int> &q_values);
   int get_bucket(double value, int num_of_buckets, int max_value);

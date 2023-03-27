@@ -684,7 +684,6 @@ class gpgpu_sim : public gpgpu_t {
     m_functional_sim_kernel = NULL;
   }
 
-  friend class rlws_scheduler;
 };
 
 class exec_gpgpu_sim : public gpgpu_sim {
