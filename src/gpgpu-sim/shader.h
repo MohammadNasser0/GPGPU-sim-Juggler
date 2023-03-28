@@ -37,12 +37,12 @@
 #include <algorithm>
 #include <bitset>
 #include <chrono>
-#include <thread>
-#include <random>
 #include <deque>
 #include <list>
 #include <map>
+#include <random>
 #include <set>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -584,6 +584,11 @@ class rlws_scheduler : public scheduler_unit {
   double exploration_rate;
   double discount_factor;
 
+  double const_learning_rate;
+  double const_exploration_rate;
+  double const_discount_factor;
+  double const_step;
+
   double step;
 
   std::vector<std::vector<int>> weights;
@@ -614,11 +619,16 @@ class rlws_scheduler : public scheduler_unit {
     num_of_actions = int(actions.size());
     num_of_states = 8;
 
-    learning_rate = 0.09;
-    exploration_rate = 0.4;
-    discount_factor = 0.98;
+    const_learning_rate = 0.09;
+    const_exploration_rate = 0.5;
+    const_discount_factor = 0.975;
+    const_step = 0.00001;
+    
+    learning_rate = const_learning_rate;
+    exploration_rate = const_exploration_rate;
+    discount_factor = const_discount_factor;
 
-    step = 0.0001;
+    step = const_step;
 
     weights = std::vector<std::vector<int>>(num_of_actions,
                                             std::vector<int>(num_of_states, 0));
@@ -654,8 +664,10 @@ class rlws_scheduler : public scheduler_unit {
 
   // utility functions
   bool should_explore();
-  int get_random_available_pipeline(std::vector<rlws_scheduler::custom_pipeline> piplines);
-  int get_index(std::vector<rlws_scheduler::custom_pipeline> vec, rlws_scheduler::custom_pipeline val);
+  int get_random_available_pipeline(
+      std::vector<rlws_scheduler::custom_pipeline> piplines);
+  int get_index(std::vector<rlws_scheduler::custom_pipeline> vec,
+                rlws_scheduler::custom_pipeline val);
   int get_random_action_index();
   int get_best_action_index(std::vector<int> &q_values);
   int get_bucket(double value, int num_of_buckets, int max_value);

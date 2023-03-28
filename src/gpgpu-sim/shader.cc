@@ -1437,11 +1437,11 @@ void scheduler_unit::cycle() {
 
   // for RLWS (might cause problems for other warp schedulers)
   // Fixed
-  // std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
-  // if (!issued_inst && sched_config.find("rlws") != std::string::npos) {
-  //  do_on_warp_issued((unsigned)0, (unsigned)0,
-  //                    m_next_cycle_prioritized_warps.begin());
-  //}
+  std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
+  if ((!issued_inst) && sched_config.find("rlws") != std::string::npos) {
+    do_on_warp_issued((unsigned)0, (unsigned)0,
+                      m_next_cycle_prioritized_warps.begin());
+  }
 }
 
 void scheduler_unit::do_on_warp_issued(
@@ -1585,7 +1585,6 @@ void swl_scheduler::order_warps() {
 }
 
 // RLWS
-
 void rlws_scheduler::order_warps() {
   if (scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu
           ->get_more_cta_left()) {
@@ -1595,10 +1594,14 @@ void rlws_scheduler::order_warps() {
 
     double new_dc = discount_factor - step;
     discount_factor = new_dc <= 0 ? step : new_dc;
+
+    // double new_exploration_r = exploration_rate - step;
+    // exploration_rate = new_exploration_r <= 0.04 ? 0.04 : new_exploration_r;
   } else {
     // phase 2
-    learning_rate = 0.09;
-    discount_factor = 0.98;
+    learning_rate = const_learning_rate;
+    discount_factor = const_discount_factor;
+    // exploration_rate = const_exploration_rate;
   }
 
   rlws_scheduler::update_state_values();
@@ -1606,6 +1609,7 @@ void rlws_scheduler::order_warps() {
   std::vector<shd_warp_t *> temp = m_supervised_warps;
   int counter = 0;
   std::vector<rlws_scheduler::custom_pipeline> available_pipeline;
+  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::NO);
   for (std::vector<shd_warp_t *>::iterator iter = temp.begin();
        iter != temp.end(); iter++) {
     const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
@@ -1623,19 +1627,16 @@ void rlws_scheduler::order_warps() {
     // printf("available %d ,", available_pipeline.size());
     num_of_actions = available_pipeline.size();  // TODO
     std::vector<int> q_values(num_of_actions, 0);
-    int chosen_index = -1;
+    int chosen_index = 0;
     bool is_exploring = rlws_scheduler::should_explore();
     if (is_exploring) {
-      if (available_pipeline.size() == 1)
-        chosen_index = 0;
-      else
-        chosen_index =
-            rlws_scheduler::get_random_available_pipeline(available_pipeline);
-      // printf("idx %d ,", chosen_index);
+      chosen_index =
+          rlws_scheduler::get_random_available_pipeline(available_pipeline);
+      // printf("idx_rand %d ,", chosen_index);
     } else {
       rlws_scheduler::compute_q_values(q_values);
       chosen_index = rlws_scheduler::get_best_action_index(q_values);
-      // printf("idx %d ,", chosen_index);
+      // printf("idx_qvals %d ,", chosen_index);
     }
 
     rlws_scheduler::custom_pipeline action = available_pipeline[chosen_index];
@@ -1647,8 +1648,35 @@ void rlws_scheduler::order_warps() {
     // printf("action %d ,", action);
     // printf("action_index_as_stored %d ,", action_index);
 
+    // std::vector<shd_warp_t *> valid_inst;
+    // std::vector<shd_warp_t *> none_valid_inst;
+    // for (std::vector<shd_warp_t *>::iterator iter =
+    // m_supervised_warps.begin();
+    //      iter != m_supervised_warps.end(); iter++) {
+    //   const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+    //
+    //   if (inst) {
+    //     unsigned int warp_id = (*iter)->get_warp_id();
+    //     bool is_ready = m_scoreboard->checkCollision(warp_id, inst);
+    //
+    //    unsigned pc, rpc;
+    //    m_shader->get_pdom_stack_top_info(warp_id, inst, &pc, &rpc);
+    //    bool is_valid_inst = (pc == inst->pc) ;
+    //    if (is_ready || is_valid_inst)
+    //      valid_inst.push_back(*iter);
+    //    else
+    //      none_valid_inst.push_back(*iter);
+    //  }
+    //}
+    //
+    // int size_inst_vec = m_supervised_warps.size();
+    // std::vector<shd_warp_t *> temp_supervised(size_inst_vec);
+    //
+    // merge(valid_inst.begin(), valid_inst.end(), none_valid_inst.begin(),
+    // none_valid_inst.end(), temp_supervised.begin());
+
     std::vector<shd_warp_t *> temp_prioritization;
-    // if (action != rlws_scheduler::custom_pipeline::NO) {
+    std::vector<shd_warp_t *> non_matching_inst;
     for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
          iter != m_supervised_warps.end(); iter++) {
       const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
@@ -1656,34 +1684,46 @@ void rlws_scheduler::order_warps() {
         op_type op = inst->op;
         if (rlws_scheduler::get_pipeline(*inst) == action) {
           temp_prioritization.push_back(*iter);
+        } else {
+          non_matching_inst.push_back(*iter);
         }
       }
+    }
+
+    for (std::vector<shd_warp_t *>::iterator iter = non_matching_inst.begin();
+         iter != non_matching_inst.end(); iter++) {
+      temp_prioritization.push_back(*iter);
     }
 
     // Check if one of the prioritized action belong to the last issued warp and
     // prioritize it.
     std::vector<shd_warp_t *> warps_with_chosen_action;
-    shd_warp_t *prioritized_warp_itr = nullptr;
+    shd_warp_t *prioritized_warp_itr = NULL;
     const unsigned int last_issued_warp_id =
         (*m_last_supervised_issued)->get_warp_id();
     for (std::vector<shd_warp_t *>::iterator iter = temp_prioritization.begin();
          iter != temp_prioritization.end(); iter++) {
       const unsigned int temp_warp_id = (*iter)->get_warp_id();
-      if (temp_warp_id == last_issued_warp_id) {
-        prioritized_warp_itr = iter;
+      const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+      op_type op = inst->op;
+      if (temp_warp_id == last_issued_warp_id && inst &&  rlws_scheduler::get_pipeline(*inst) == action) {
+        prioritized_warp_itr = *iter;
         warps_with_chosen_action.push_back(*iter);
         break;
       }
     }
 
     if (prioritized_warp_itr) {
-      for (std::vector<shd_warp_t *>::iterator iter = temp_prioritization.begin();
+      for (std::vector<shd_warp_t *>::iterator iter =
+               temp_prioritization.begin();
            iter != temp_prioritization.end(); iter++) {
-        if (iter != prioritized_warp_itr) {
+        if (*iter != prioritized_warp_itr) {
+          // printf("%s ,", "use_old");
           warps_with_chosen_action.push_back(*iter);
         }
       }
     } else {
+      // printf("%s ,", "no_old");
       warps_with_chosen_action = temp_prioritization;
     }
 
@@ -1695,10 +1735,12 @@ void rlws_scheduler::order_warps() {
 
     m_next_cycle_prioritized_warps = warps_with_chosen_action;
   } else {
-    // Set reward to 0, in case an issue happens it will be set to 1 later on.
-    this->rl_reward = 0;
+    action_index = 0;
+    // printf("should_not_print");
     m_next_cycle_prioritized_warps.clear();
   }
+  // Set reward to 0, in case an issue happens it will be set to 1 later on.
+  // this->rl_reward = 0;
 }
 
 // void rlws_scheduler::order_warps() {
@@ -1759,19 +1801,19 @@ void rlws_scheduler::order_warps() {
 void rlws_scheduler::do_on_warp_issued(
     unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
-  // int reward;
+  int reward;
   //  std::cout << "RLWS: do_on_warp_issued" << std::endl;
   //   TODO: reward 0 or 1
   if (num_issued == 0) {
-    // printf("Penalty ");
-    this->rl_reward = 0;  //-(1 << 4);
+    // printf("Penalty \n");
+    reward = 0;  //-(1 << 4);
   } else {
     scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
-    // printf("REWARD ");
-    this->rl_reward = 1;  //(1 << 4);
+    // printf("REWARD \n");
+    reward = 1;  //(1 << 4);
   }
-
-  rlws_scheduler::update_weights(this->rl_reward);
+  // printf("Penalty \n");
+  rlws_scheduler::update_weights(reward);
   q_value_past = q_value_current;
 }
 
@@ -2040,6 +2082,7 @@ double rlws_scheduler::get_num_inst_issued_per_l1d_miss() {
 }
 
 bool rlws_scheduler::should_explore() {
+  std::srand(std::time(0));
   double random_number = ((double)std::rand() / (double)RAND_MAX);
 
   if (random_number <= exploration_rate) {
@@ -2051,7 +2094,8 @@ bool rlws_scheduler::should_explore() {
 
 int rlws_scheduler::get_random_available_pipeline(
     std::vector<rlws_scheduler::custom_pipeline> pipeline) {
-  int random_index = std::rand() % (pipeline.size() - 1);
+  std::srand(std::time(0));
+  int random_index = std::rand() % pipeline.size();
   return random_index;
 }
 
@@ -2064,6 +2108,7 @@ int rlws_scheduler::get_index(std::vector<rlws_scheduler::custom_pipeline> vec,
 }
 
 int rlws_scheduler::get_random_action_index() {
+  std::srand(std::time(0));
   int random_index = std::rand() % num_of_actions;
   return random_index;
 }
@@ -2095,9 +2140,11 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     const warp_inst_t &inst) {
   rlws_scheduler::custom_pipeline pipline;
   switch (inst.op) {
-    case NO_OP:
+    case NO_OP: {
+      printf("%s \n", "NO_OP");
       pipline = rlws_scheduler::custom_pipeline::NO;
       break;
+    }
     case LOAD_OP:
     case STORE_OP:
     case TENSOR_CORE_LOAD_OP:
