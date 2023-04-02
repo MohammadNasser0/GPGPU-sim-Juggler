@@ -619,10 +619,10 @@ class rlws_scheduler : public scheduler_unit {
     num_of_actions = int(actions.size());
     num_of_states = 8;
 
-    const_learning_rate = 0.09;
-    const_exploration_rate = 0.5;
+    const_learning_rate = 0.0925;
+    const_exploration_rate = 0.1;
     const_discount_factor = 0.975;
-    const_step = 0.00001;
+    const_step = 0.0000125;
     
     learning_rate = const_learning_rate;
     exploration_rate = const_exploration_rate;
