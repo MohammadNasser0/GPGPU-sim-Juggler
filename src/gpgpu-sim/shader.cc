@@ -1609,7 +1609,7 @@ void rlws_scheduler::order_warps() {
   std::vector<shd_warp_t *> temp = m_supervised_warps;
   int counter = 0;
   std::vector<rlws_scheduler::custom_pipeline> available_pipeline;
-  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::NO);
+  available_pipeline.push_back(rlws_scheduler::custom_pipeline::NO);
   for (std::vector<shd_warp_t *>::iterator iter = temp.begin();
        iter != temp.end(); iter++) {
     const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
@@ -1689,7 +1689,7 @@ void rlws_scheduler::order_warps() {
         }
       }
     }
-
+    std::sort(temp_prioritization.begin(), temp_prioritization.end(), scheduler_unit::sort_warps_by_oldest_dynamic_id);
     for (std::vector<shd_warp_t *>::iterator iter = non_matching_inst.begin();
          iter != non_matching_inst.end(); iter++) {
       temp_prioritization.push_back(*iter);
