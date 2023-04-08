@@ -327,7 +327,8 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_RLWS,
   NUM_CONCRETE_SCHEDULERS
 };
-
+static op_type chosen_pipline = op_type::NO_OP;
+static bool is_local = false;
 class scheduler_unit {  // this can be copied freely, so can be used in std
                         // containers.
  public:
@@ -574,6 +575,7 @@ class rlws_scheduler : public scheduler_unit {
   shader_core_ctx *shader;
   Scoreboard *scoreboard;
   int id;
+  unsigned int callNo;
 
   std::vector<custom_pipeline> actions;
 
@@ -598,6 +600,7 @@ class rlws_scheduler : public scheduler_unit {
   int q_value_current;
   int action_index;
   int rl_reward;
+  shd_warp_t* prioritized_warps_head;
 
   rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                  Scoreboard *scoreboard, simt_stack **simt,
@@ -613,11 +616,11 @@ class rlws_scheduler : public scheduler_unit {
     this->shader = shader;
     this->scoreboard = scoreboard;
     this->id = id;
-
+    this->callNo = 0;
     actions = {NO, SP, SFU, GMEM, STCMEM, OTHER};
 
     num_of_actions = int(actions.size());
-    num_of_states = 8;
+    num_of_states = 9;
 
     const_learning_rate = 0.0925;
     const_exploration_rate = 0.0425;
@@ -645,11 +648,12 @@ class rlws_scheduler : public scheduler_unit {
     state_values = std::vector<int>(num_of_states, 0);
 
     q_value_past = 1 / (1 - discount_factor);
+    prioritized_warps_head = NULL;
   }
 
   // weights and q values
   void update_weights(int reward);
-  void compute_q_values(std::vector<int> &q_values);
+  void compute_q_values(std::vector<int> &q_values,  std::vector<int> &indices);
 
   // state values
   void update_state_values();
@@ -661,7 +665,13 @@ class rlws_scheduler : public scheduler_unit {
   double get_num_mem_inst_exec_on_gpu();
   double get_l1d_miss_percent();
   double get_num_inst_issued_per_l1d_miss();
-
+  double get_num_warps_stc_mem_inst();
+  double get_gpu_shd_mem_resource_stall();
+  double get_l1d_total_cache_pending_hits();
+  double get_l1d_pending_hits_per_shd_mem_resource_stall();
+  double get_gpgpu_n_stall_shd_mem();
+  double get_L1D_total_cache_reservation_fails();
+  unsigned int stalls();
   // utility functions
   bool should_explore();
   int get_random_available_pipeline(
@@ -672,7 +682,7 @@ class rlws_scheduler : public scheduler_unit {
   int get_best_action_index(std::vector<int> &q_values);
   int get_bucket(double value, int num_of_buckets, int max_value);
   rlws_scheduler::custom_pipeline get_pipeline(const warp_inst_t &inst);
-
+  rlws_scheduler::custom_pipeline get_pipeline_v2(op_type op);
   virtual ~rlws_scheduler() {}
   virtual void order_warps();
   virtual void done_adding_supervised_warps() {
