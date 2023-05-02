@@ -31,6 +31,7 @@
 #include <set>
 #include <vector>
 #include "assert.h"
+#include "shader.h"
 
 #ifndef SCOREBOARD_H_
 #define SCOREBOARD_H_
@@ -63,6 +64,8 @@ class Scoreboard {
   std::vector<std::set<unsigned> > longopregs;
 
   class gpgpu_t *m_gpu;
+
+  friend class rlws_scheduler;
 };
 
 #endif /* SCOREBOARD_H_ */

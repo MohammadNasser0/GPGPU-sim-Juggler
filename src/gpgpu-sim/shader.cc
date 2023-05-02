@@ -174,10 +174,11 @@ void shader_core_ctx::create_schedulers() {
                       ? CONCRETE_SCHEDULER_GTO
                       : sched_config.find("old") != std::string::npos
                             ? CONCRETE_SCHEDULER_OLDEST_FIRST
-                            : sched_config.find("warp_limiting") !=
-                                      std::string::npos
+                            : sched_config.find("warp_limiting") != std::string::npos
                                   ? CONCRETE_SCHEDULER_WARP_LIMITING
-                                  : NUM_CONCRETE_SCHEDULERS;
+                                  : sched_config.find("rlws") != std::string::npos
+                                      ? CONCRETE_SCHEDULER_RLWS
+                                      : NUM_CONCRETE_SCHEDULERS;
   assert(scheduler != NUM_CONCRETE_SCHEDULERS);
 
   for (unsigned i = 0; i < m_config->gpgpu_num_sched_per_core; i++) {
@@ -221,6 +222,14 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
+        break;
+      case CONCRETE_SCHEDULER_RLWS:
+        schedulers.push_back(new rlws_scheduler(
+            m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
+            &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
+            &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
+            &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
+            &m_pipeline_reg[ID_OC_MEM], i));
         break;
       default:
         abort();
@@ -1427,6 +1436,12 @@ void scheduler_unit::cycle() {
                                         // to memory)
   else if (!issued_inst)
     m_stats->shader_cycle_distro[2]++;  // pipeline stalled
+
+  // for RLWS (might cause problems for other
+  //           warp schedulers)
+  if (!issued_inst) {
+    do_on_warp_issued((unsigned) 0, (unsigned) 0, m_next_cycle_prioritized_warps.begin());
+  }
 }
 
 void scheduler_unit::do_on_warp_issued(
@@ -1568,6 +1583,343 @@ void swl_scheduler::order_warps() {
     abort();
   }
 }
+
+//RLWS
+
+void rlws_scheduler::order_warps() {
+  if (scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->get_more_cta_left()) {
+    // phase 1
+    learning_rate -= step;
+    discount_factor -= step;
+  } else {
+    // phase 2
+    learning_rate = 0.09;
+    discount_factor = 0.95;
+  }
+
+  rlws_scheduler::update_state_values();
+
+  std::vector<int> q_values(num_of_actions, 0);
+
+  if (rlws_scheduler::should_explore()) {
+    action_index = rlws_scheduler::get_random_action_index();
+  } else {
+    rlws_scheduler::compute_q_values(q_values);
+    action_index = rlws_scheduler::get_best_action_index(q_values);
+  }
+
+  custom_pipeline action = actions[action_index];
+  q_value_current = q_values[action_index];
+
+  printf("%d ", action);
+//  printf("%d ", q_value_current);
+//  printf("%d ", q_value_past);
+
+  std::vector<shd_warp_t *> warps_with_chosen_action;
+
+  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+       iter != m_supervised_warps.end();
+       iter++) {
+    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+    if (inst) {
+      op_type op = inst->op; 
+      custom_pipeline warp_pipeline = rlws_scheduler::get_pipeline(op);
+
+      if (warp_pipeline == action) {
+	warps_with_chosen_action.push_back(*iter);
+      }
+    }
+  }
+
+  m_next_cycle_prioritized_warps.clear();
+  m_next_cycle_prioritized_warps = warps_with_chosen_action;
+}
+
+void rlws_scheduler::do_on_warp_issued(
+    unsigned warp_id, unsigned num_issued,
+    const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
+  int reward;
+
+  if (num_issued == 0) {
+//    printf("Penalty ");
+    reward = -1000; //-(1 << 4);
+  } else {
+    scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    printf("REWARD ");
+    reward = 1; //(1 << 4);
+  }
+
+  rlws_scheduler::update_weights(reward);
+  q_value_past = q_value_current;
+}
+
+void rlws_scheduler::update_weights(int reward) {
+  double delta = reward;// + discount_factor * q_value_current - q_value_past;
+  int alpha_delta = static_cast<int>(learning_rate * delta);
+//  int alpha_delta = static_cast<int>(delta);
+  q_value_current += alpha_delta;
+
+//  if (id == 0) printf("%lf \n", alpha_delta);
+//  if (id == 0) printf("%d \n", alpha_delta);
+
+  for (int i = 0; i < num_of_states; i++) {
+    weights[action_index][i] += alpha_delta >> state_values[i];
+//    printf("%d ", weights[action_index][i]);
+  }
+
+/*
+  if (id != 0) return;
+
+  printf("delta = %d\n", delta);
+  printf("action chosen = %d\n", action_index);
+
+  for (int i = 0; i < num_of_actions; i++) {
+    printf("action %d\n", i);
+    for (int j = 0; j < num_of_states; j++) {
+      printf("%d      ", weights[i][j]);
+    }
+    printf("\n");
+  }
+  printf("\n");
+*/
+}
+
+void rlws_scheduler::compute_q_values(std::vector<int>& q_values) {
+  for (int i = 0; i < num_of_actions; i++) {
+    int q_value = 0;
+
+    for (int j = 0; j < num_of_states; j++) {
+      q_value += weights[i][j] >> state_values[j];
+    }
+
+    q_values[i] = q_value;
+  }
+}
+
+void rlws_scheduler::update_state_values() {
+  // for entire gpu
+  double avg_global_mem_latency = rlws_scheduler::get_avg_global_mem_latency();
+  double l2_miss_percent = rlws_scheduler::get_l2_miss_percent();
+  double num_mem_inst_exec_on_gpu = rlws_scheduler::get_num_mem_inst_exec_on_gpu();
+
+  // sm specific
+  double num_warps_with_next_inst_as_mem_inst = rlws_scheduler::get_num_warps_with_next_inst_as_mem_inst();
+  double num_warps_with_ready_alu_inst = rlws_scheduler::get_num_warps_with_ready_alu_inst();
+  double num_mem_inst_exec_on_this_sm = *(stats->m_active_fu_mem_lanes);
+  double l1d_miss_percent = rlws_scheduler::get_l1d_miss_percent();
+  double num_inst_issued_per_l1d_miss = rlws_scheduler::get_num_inst_issued_per_l1d_miss();
+
+  state_values[0] = rlws_scheduler::get_bucket(avg_global_mem_latency, 2, 800);
+  state_values[1] = rlws_scheduler::get_bucket(l2_miss_percent, 2, 100);
+  state_values[2] = rlws_scheduler::get_bucket(num_mem_inst_exec_on_gpu, 8, 600);
+  state_values[3] = rlws_scheduler::get_bucket(num_warps_with_next_inst_as_mem_inst, 4, 24);
+  state_values[4] = rlws_scheduler::get_bucket(num_warps_with_ready_alu_inst, 4, 24);
+  state_values[5] = rlws_scheduler::get_bucket(num_mem_inst_exec_on_this_sm, 4, 40);
+  state_values[6] = rlws_scheduler::get_bucket(l1d_miss_percent, 8, 100);
+  state_values[7] = rlws_scheduler::get_bucket(num_inst_issued_per_l1d_miss, 4, 100);
+
+/*
+  for (int i = 0; i < num_of_states; i++) {
+    printf("%d ", state_values[i]);
+  }
+  printf("\n");
+*/
+}
+
+double rlws_scheduler::get_avg_global_mem_latency() {
+  auto simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->getSIMTCluster();
+  unsigned num_of_simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu_config->num_cluster();
+
+  double avg_global_mem_latency = 0;
+
+  for (unsigned i = 0; i < num_of_simt_clusters; i++) {
+    if (!simt_clusters[i].m_memory_stats) {
+      continue;
+    }
+
+    double avg_mf_latency = (double) simt_clusters[i].m_memory_stats->mf_total_lat / simt_clusters[i].m_memory_stats->num_mfs;
+    double avg_icnt2mem_latency = (double) simt_clusters[i].m_memory_stats->tot_icnt2mem_latency / simt_clusters[i].m_memory_stats->num_mfs;
+    double avg_mrq_latency = (double) simt_clusters[i].m_memory_stats->tot_mrq_latency / simt_clusters[i].m_memory_stats->tot_mrq_num;
+    double avg_icnt2sh_latency = (double) simt_clusters[i].m_memory_stats->tot_icnt2sh_latency / simt_clusters[i].m_memory_stats->num_mfs;
+
+    double cluster_avg_global_mem_latency = avg_mf_latency + avg_icnt2mem_latency + avg_mrq_latency + avg_icnt2sh_latency;
+
+    avg_global_mem_latency += cluster_avg_global_mem_latency;
+  }
+
+  avg_global_mem_latency /= num_of_simt_clusters;
+
+  return avg_global_mem_latency;
+}
+
+double rlws_scheduler::get_l2_miss_percent() {
+  auto simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->getSIMTCluster();
+  unsigned num_of_simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu_config->num_cluster();
+
+  double misses = 0;
+  double hits = 0;
+
+  for (unsigned i = 0; i < num_of_simt_clusters; i++) {
+    if (!simt_clusters[i].m_memory_stats) {
+      continue;
+    }
+
+    double cluster_write_misses = (double) simt_clusters[i].m_memory_stats->L2_read_miss + simt_clusters[i].m_memory_stats->L2_write_miss;
+    double cluster_read_misses = (double) simt_clusters[i].m_memory_stats->L2_read_miss + simt_clusters[i].m_memory_stats->L2_read_miss;
+
+    double cluster_write_hits = (double) simt_clusters[i].m_memory_stats->L2_read_miss + simt_clusters[i].m_memory_stats->L2_write_hit;
+    double cluster_read_hits = (double) simt_clusters[i].m_memory_stats->L2_read_miss + simt_clusters[i].m_memory_stats->L2_read_hit;
+
+    misses += cluster_write_misses + cluster_read_misses;
+    hits += cluster_write_hits + cluster_read_hits;
+  }
+
+  if (misses + hits == 0) return 0;
+
+  double l2_miss_percent = 100 * (misses / (misses + hits));
+
+  return l2_miss_percent;
+}
+
+double rlws_scheduler::get_num_warps_with_next_inst_as_mem_inst() {
+  double num_warps_with_next_inst_as_mem_inst = 0;
+
+  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+       iter != m_supervised_warps.end();
+       iter++) {
+    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+
+    if (inst && (inst->op == MEMORY_BARRIER_OP ||
+                 inst->op == LOAD_OP ||
+                 inst->op == STORE_OP ||
+                 inst->op == TENSOR_CORE_LOAD_OP ||
+                 inst->op == TENSOR_CORE_STORE_OP)) {
+      num_warps_with_next_inst_as_mem_inst += 1;
+    }
+  }
+
+  return num_warps_with_next_inst_as_mem_inst;
+}
+
+double rlws_scheduler::get_num_warps_with_ready_alu_inst() {
+  double num_warps_with_ready_alu_inst = 0;
+
+  for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
+       iter != m_supervised_warps.end();
+       iter++) {
+    const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
+
+    if (!(*iter)->waiting() &&
+	inst &&
+	inst->op == ALU_OP) {
+      num_warps_with_ready_alu_inst += 1;
+    }
+  }
+
+  return num_warps_with_ready_alu_inst;
+}
+
+double rlws_scheduler::get_num_mem_inst_exec_on_gpu() {
+  auto simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->getSIMTCluster();
+  unsigned num_of_simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu_config->num_cluster();
+
+  double num_mem_inst_exec_on_gpu = 0;
+
+  for (unsigned i = 0; i < num_of_simt_clusters; i++) {
+    if (!simt_clusters[i].m_stats) {
+      continue;
+    }
+
+    double num_mem_inst_exec_on_sm = *(simt_clusters[i].m_stats->m_active_fu_mem_lanes);
+    num_mem_inst_exec_on_gpu += num_mem_inst_exec_on_sm;
+  }
+
+  return num_mem_inst_exec_on_gpu;
+}
+
+double rlws_scheduler::get_l1d_miss_percent() {
+  unsigned misses = shader->m_threadState->n_l1_mis_ac;
+  unsigned accesses = shader->m_threadState->n_l1_access_ac;
+
+  if (accesses == 0) return 0;
+
+  double l1d_miss_percent = (double) misses / accesses;
+
+  return l1d_miss_percent;
+}
+
+double rlws_scheduler::get_num_inst_issued_per_l1d_miss() {
+  unsigned num_warp_inst_issued = *(stats->m_num_sim_winsn);
+  unsigned misses = shader->m_threadState->n_l1_mis_ac;
+
+  if (misses == 0) return 0;
+
+  double num_inst_issued_per_l1d_miss = (double) num_warp_inst_issued / misses;
+
+  return num_inst_issued_per_l1d_miss;
+}
+
+bool rlws_scheduler::should_explore() {
+  double random_number = ((double) std::rand() / RAND_MAX);
+
+  if (random_number <= exploration_rate) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+int rlws_scheduler::get_random_action_index() {
+  int random_index = std::rand() % num_of_actions;
+
+  return random_index;
+}
+
+int rlws_scheduler::get_best_action_index(std::vector<int>& q_values) {
+  auto max_element_iterator = std::max_element(q_values.begin(), q_values.end());
+  int max_element_index = max_element_iterator - q_values.begin();
+
+  return max_element_index;
+}
+
+int rlws_scheduler::get_bucket(double value, int num_of_buckets, int max_value) {
+  int bucket_size = max_value / num_of_buckets;
+
+  for (int bucket_index = 0, bucket_upper_bound = bucket_size;
+       bucket_index < num_of_buckets;
+       bucket_index++, bucket_upper_bound += bucket_size) {
+    if (value < bucket_upper_bound) {
+      return bucket_index;
+    }
+  }
+
+  return num_of_buckets - 1;
+}
+
+rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(op_type op) {
+    if (op == NO_OP) {
+      return rlws_scheduler::custom_pipeline::NO;
+    } else if (op == ALU_OP ||
+	       op == TENSOR_CORE_OP ||
+	       op == SP_OP) {
+      return rlws_scheduler::custom_pipeline::SP;
+    } else if (op == SFU_OP ||
+               op == ALU_SFU_OP ||
+               op == DP_OP) {
+      return rlws_scheduler::custom_pipeline::SFU;
+    } else if (op == MEMORY_BARRIER_OP) {
+      return rlws_scheduler::custom_pipeline::GMEM;
+    } else if (op == LOAD_OP ||
+               op == STORE_OP ||
+               op == TENSOR_CORE_LOAD_OP ||
+               op == TENSOR_CORE_STORE_OP) {
+      return rlws_scheduler::custom_pipeline::STCMEM;
+    } else {
+      return rlws_scheduler::custom_pipeline::OTHER;
+    }
+}
+
+// end RLWS
 
 void shader_core_ctx::read_operands() {}
 

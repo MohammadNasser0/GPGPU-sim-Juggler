@@ -320,6 +320,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE,
   CONCRETE_SCHEDULER_WARP_LIMITING,
   CONCRETE_SCHEDULER_OLDEST_FIRST,
+  CONCRETE_SCHEDULER_RLWS,
   NUM_CONCRETE_SCHEDULERS
 };
 
@@ -558,6 +559,119 @@ class swl_scheduler : public scheduler_unit {
   scheduler_prioritization_type m_prioritization;
   unsigned m_num_warps_to_limit;
 };
+
+// RLWS
+
+class rlws_scheduler : public scheduler_unit {
+ public:
+  enum custom_pipeline {
+    NO,
+    SP,
+    SFU,
+    GMEM,
+    STCMEM,
+    OTHER
+  };
+
+  shader_core_stats *stats;
+  shader_core_ctx *shader;
+  Scoreboard *scoreboard;
+  int id;
+
+  std::vector<custom_pipeline> actions;
+
+  int num_of_actions;
+  int num_of_states;
+
+  double learning_rate;
+  double exploration_rate;
+  double discount_factor;
+
+  double step;
+
+  std::vector<std::vector<int>> weights;
+  std::vector<int> state_values;
+
+  int q_value_past;
+  int q_value_current;
+  int action_index;
+
+  rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                   Scoreboard *scoreboard, simt_stack **simt,
+                   std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                   register_set *dp_out, register_set *sfu_out,
+                   register_set *int_out, register_set *tensor_core_out,
+                   std::vector<register_set *> &spec_cores_out,
+                   register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->stats = stats;
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+    this->id = id;
+
+    actions = {NO, SP, SFU, GMEM, STCMEM, OTHER};
+
+    num_of_actions = int(actions.size());
+    num_of_states = 8;
+
+    learning_rate = 0.09;
+    exploration_rate = 0.04;
+    discount_factor = 0.95;
+
+    step = 0.000001;
+
+    weights = std::vector<std::vector<int>>(num_of_actions, std::vector<int>(num_of_states, 0));
+
+    for (int i = 0; i < (int) weights.size(); i++) {
+      for (int j = 0; j < (int) weights[0].size(); j++) {
+        int range = 1 << 4;
+        weights[i][j] = std::rand() % (range * 2 + 1) - range;
+      }
+    }
+
+    state_values = std::vector<int>(num_of_states, 0);
+
+    q_value_past = 1 / (1 - discount_factor);
+}
+
+  // weights and q values
+  void update_weights(int reward);
+  void compute_q_values(std::vector<int>& q_values);
+
+  // state values
+  void update_state_values();
+
+  double get_avg_global_mem_latency();
+  double get_l2_miss_percent();
+  double get_num_warps_with_next_inst_as_mem_inst();
+  double get_num_warps_with_ready_alu_inst();
+  double get_num_mem_inst_exec_on_gpu();
+  double get_l1d_miss_percent();
+  double get_num_inst_issued_per_l1d_miss();
+
+  // utility functions
+  bool should_explore();
+  int get_random_action_index();
+  int get_best_action_index(std::vector<int>& q_values);
+  int get_bucket(double value, int num_of_buckets, int max_value);
+  rlws_scheduler::custom_pipeline get_pipeline(op_type op);
+
+
+  virtual ~rlws_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    m_last_supervised_issued = m_supervised_warps.begin();
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+};
+
+// end RLWS
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
@@ -1843,6 +1957,8 @@ class shader_core_stats : public shader_core_stats_pod {
   friend class scheduler_unit;
   friend class TwoLevelScheduler;
   friend class LooseRoundRobbinScheduler;
+
+  friend class rlws_scheduler;
 };
 
 class memory_config;
@@ -2263,6 +2379,8 @@ class shader_core_ctx : public core_t {
   unsigned int m_occupied_ctas;
   std::bitset<MAX_THREAD_PER_SM> m_occupied_hwtid;
   std::map<unsigned int, unsigned int> m_occupied_cta_to_hwtid;
+
+  friend class rlws_scheduler;
 };
 
 class exec_shader_core_ctx : public shader_core_ctx {
@@ -2358,6 +2476,8 @@ class simt_core_cluster {
   unsigned m_cta_issue_next_core;
   std::list<unsigned> m_core_sim_order;
   std::list<mem_fetch *> m_response_fifo;
+
+  friend class rlws_scheduler;
 };
 
 class exec_simt_core_cluster : public simt_core_cluster {
