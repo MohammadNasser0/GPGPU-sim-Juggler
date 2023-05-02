@@ -64,7 +64,6 @@ class Scoreboard {
   std::vector<std::set<unsigned> > longopregs;
 
   class gpgpu_t *m_gpu;
-
   friend class rlws_scheduler;
 };
 
