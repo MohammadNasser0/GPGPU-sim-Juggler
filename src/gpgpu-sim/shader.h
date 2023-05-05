@@ -324,7 +324,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE,
   CONCRETE_SCHEDULER_WARP_LIMITING,
   CONCRETE_SCHEDULER_OLDEST_FIRST,
-  CONCRETE_SCHEDULER_RLWS,
+  CONCRETE_SCHEDULER_KARL,
   NUM_CONCRETE_SCHEDULERS
 };
 static op_type chosen_pipline = op_type::NO_OP;
@@ -565,9 +565,9 @@ class swl_scheduler : public scheduler_unit {
   unsigned m_num_warps_to_limit;
 };
 
-// RLWS
+// KARL
 
-class rlws_scheduler : public scheduler_unit {
+class karl_scheduler : public scheduler_unit {
  public:
   enum custom_pipeline { NO, SP, SFU, GMEM, STCMEM, OTHER };
 
@@ -602,7 +602,7 @@ class rlws_scheduler : public scheduler_unit {
   int rl_reward;
   shd_warp_t* prioritized_warps_head;
 
-  rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+  karl_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                  Scoreboard *scoreboard, simt_stack **simt,
                  std::vector<shd_warp_t *> *warp, register_set *sp_out,
                  register_set *dp_out, register_set *sfu_out,
@@ -675,15 +675,15 @@ class rlws_scheduler : public scheduler_unit {
   // utility functions
   bool should_explore();
   int get_random_available_pipeline(
-      std::vector<rlws_scheduler::custom_pipeline> piplines);
-  int get_index(std::vector<rlws_scheduler::custom_pipeline> vec,
-                rlws_scheduler::custom_pipeline val);
+      std::vector<karl_scheduler::custom_pipeline> piplines);
+  int get_index(std::vector<karl_scheduler::custom_pipeline> vec,
+                karl_scheduler::custom_pipeline val);
   int get_random_action_index();
   int get_best_action_index(std::vector<int> &q_values);
   int get_bucket(double value, int num_of_buckets, int max_value);
-  rlws_scheduler::custom_pipeline get_pipeline(const warp_inst_t &inst);
-  rlws_scheduler::custom_pipeline get_pipeline_v2(op_type op);
-  virtual ~rlws_scheduler() {}
+  karl_scheduler::custom_pipeline get_pipeline(const warp_inst_t &inst);
+  karl_scheduler::custom_pipeline get_pipeline_v2(op_type op);
+  virtual ~karl_scheduler() {}
   virtual void order_warps();
   virtual void done_adding_supervised_warps() {
     m_last_supervised_issued = m_supervised_warps.begin();
@@ -709,7 +709,7 @@ class rlws_scheduler : public scheduler_unit {
   }
 };
 
-// end RLWS
+// end KARL
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
@@ -1996,7 +1996,7 @@ class shader_core_stats : public shader_core_stats_pod {
   friend class TwoLevelScheduler;
   friend class LooseRoundRobbinScheduler;
 
-  friend class rlws_scheduler;
+  friend class karl_scheduler;
 };
 
 class memory_config;
@@ -2418,7 +2418,7 @@ class shader_core_ctx : public core_t {
   std::bitset<MAX_THREAD_PER_SM> m_occupied_hwtid;
   std::map<unsigned int, unsigned int> m_occupied_cta_to_hwtid;
 
-  friend class rlws_scheduler;
+  friend class karl_scheduler;
 };
 
 class exec_shader_core_ctx : public shader_core_ctx {
@@ -2515,7 +2515,7 @@ class simt_core_cluster {
   std::list<unsigned> m_core_sim_order;
   std::list<mem_fetch *> m_response_fifo;
 
-  friend class rlws_scheduler;
+  friend class karl_scheduler;
 };
 
 class exec_simt_core_cluster : public simt_core_cluster {

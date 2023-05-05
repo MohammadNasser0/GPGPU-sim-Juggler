@@ -174,8 +174,8 @@ void shader_core_ctx::create_schedulers() {
           ? CONCRETE_SCHEDULER_OLDEST_FIRST
       : sched_config.find("warp_limiting") != std::string::npos
           ? CONCRETE_SCHEDULER_WARP_LIMITING
-      : sched_config.find("rlws") != std::string::npos
-          ? CONCRETE_SCHEDULER_RLWS
+      : sched_config.find("karl") != std::string::npos
+          ? CONCRETE_SCHEDULER_KARL
           : NUM_CONCRETE_SCHEDULERS;
   assert(scheduler != NUM_CONCRETE_SCHEDULERS);
 
@@ -221,8 +221,8 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
         break;
-      case CONCRETE_SCHEDULER_RLWS:
-        schedulers.push_back(new rlws_scheduler(
+      case CONCRETE_SCHEDULER_KARL:
+        schedulers.push_back(new karl_scheduler(
             m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
             &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
             &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
@@ -1515,10 +1515,10 @@ void scheduler_unit::cycle() {
   else if (!issued_inst)
     m_stats->shader_cycle_distro[2]++;  // pipeline stalled
 
-  // for RLWS (might cause problems for other warp schedulers)
+  // for KARL (might cause problems for other warp schedulers)
   // Fixed
   std::string sched_config = m_shader->m_config->gpgpu_scheduler_string;
-  if ((!issued_inst) && sched_config.find("rlws") != std::string::npos) {
+  if ((!issued_inst) && sched_config.find("karl") != std::string::npos) {
     do_on_warp_issued((unsigned)0, (unsigned)0,
                       m_next_cycle_prioritized_warps.begin());
   }
@@ -1665,8 +1665,8 @@ void swl_scheduler::order_warps() {
   }
 }
 
-// RLWS
-void rlws_scheduler::order_warps() {
+// KARL
+void karl_scheduler::order_warps() {
   if (scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu
           ->get_more_cta_left()) {
     // phase 1
@@ -1685,25 +1685,25 @@ void rlws_scheduler::order_warps() {
     // exploration_rate = const_exploration_rate;
   }
 
-  rlws_scheduler::update_state_values();
+  karl_scheduler::update_state_values();
 
   std::vector<shd_warp_t *> temp = m_supervised_warps;
   int counter = 0;
-  std::vector<rlws_scheduler::custom_pipeline> available_pipeline;
-  available_pipeline.push_back(rlws_scheduler::custom_pipeline::NO);
-  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::GMEM);
-  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::SFU);
-  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::SP);
-  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::STCMEM);
-  // available_pipeline.push_back(rlws_scheduler::custom_pipeline::OTHER);
+  std::vector<karl_scheduler::custom_pipeline> available_pipeline;
+  available_pipeline.push_back(karl_scheduler::custom_pipeline::NO);
+  // available_pipeline.push_back(karl_scheduler::custom_pipeline::GMEM);
+  // available_pipeline.push_back(karl_scheduler::custom_pipeline::SFU);
+  // available_pipeline.push_back(karl_scheduler::custom_pipeline::SP);
+  // available_pipeline.push_back(karl_scheduler::custom_pipeline::STCMEM);
+  // available_pipeline.push_back(karl_scheduler::custom_pipeline::OTHER);
   for (std::vector<shd_warp_t *>::iterator iter = temp.begin();
        iter != temp.end(); iter++) {
     const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
     if (inst) {
       counter++;
       op_type op = inst->op;
-      rlws_scheduler::custom_pipeline pipeline =
-          rlws_scheduler::get_pipeline(*inst);
+      karl_scheduler::custom_pipeline pipeline =
+          karl_scheduler::get_pipeline(*inst);
       if (this->get_index(available_pipeline, pipeline) == -1)
         available_pipeline.push_back(pipeline);
     }
@@ -1716,25 +1716,25 @@ void rlws_scheduler::order_warps() {
   for (int i = 0; i < available_pipeline.size(); i++) {
     indices[i] = this->get_index(this->actions, available_pipeline[i]);
   }
-  rlws_scheduler::compute_q_values(q_values, indices);
+  karl_scheduler::compute_q_values(q_values, indices);
   int chosen_index = 0;
-  bool is_exploring = rlws_scheduler::should_explore();
+  bool is_exploring = karl_scheduler::should_explore();
   if (is_exploring) {
     chosen_index =
-        rlws_scheduler::get_random_available_pipeline(available_pipeline);
+        karl_scheduler::get_random_available_pipeline(available_pipeline);
     // printf("idx_rand %d ,", chosen_index);
   } else {
-    chosen_index = rlws_scheduler::get_best_action_index(q_values);
+    chosen_index = karl_scheduler::get_best_action_index(q_values);
     // printf("idx_qvals %d ,", chosen_index);
   }
 
-  rlws_scheduler::custom_pipeline action = available_pipeline[chosen_index];
+  karl_scheduler::custom_pipeline action = available_pipeline[chosen_index];
   action_index = this->get_index(this->actions, action);
   q_value_current = q_values[action_index];
   // printf("action: %d, available_pipeline %d ,",action,
   // available_pipeline.size());
 
-  // if (action != rlws_scheduler::custom_pipeline::NO) {
+  // if (action != karl_scheduler::custom_pipeline::NO) {
   m_next_cycle_prioritized_warps.clear();
   // Train the agent on stalling choices
 
@@ -1745,7 +1745,7 @@ void rlws_scheduler::order_warps() {
     const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
     if (inst) {
       op_type op = inst->op;
-      if (rlws_scheduler::get_pipeline(*inst) == action) {
+      if (karl_scheduler::get_pipeline(*inst) == action) {
         temp_prioritization.push_back(*iter);
       } else {
         non_matching_inst.push_back(*iter);
@@ -1765,7 +1765,7 @@ void rlws_scheduler::order_warps() {
     const warp_inst_t *inst = (*iter)->ibuffer_next_inst();
     op_type op = inst->op;
     if (temp_warp_id == last_issued_warp_id && inst &&
-        rlws_scheduler::get_pipeline(*inst) == action) {
+        karl_scheduler::get_pipeline(*inst) == action) {
       prioritized_warp_itr = *iter;
       warps_with_chosen_action.push_back(*iter);
       break;
@@ -1799,7 +1799,7 @@ void rlws_scheduler::order_warps() {
   // }
 }
 
-void rlws_scheduler::do_on_warp_issued(
+void karl_scheduler::do_on_warp_issued(
     unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
   int reward;
@@ -1807,22 +1807,22 @@ void rlws_scheduler::do_on_warp_issued(
     reward = 0;  //-(1 << 4);
   } else if (num_issued != 0 &&
              this->actions[action_index] !=
-                 rlws_scheduler::get_pipeline_v2(chosen_pipline)) {
-    // printf("miss_match penalty---- RLWS_PIP= %d,  actual= %d \n",
+                 karl_scheduler::get_pipeline_v2(chosen_pipline)) {
+    // printf("miss_match penalty---- KARL_PIP= %d,  actual= %d \n",
     //        this->actions[action_index],
-    //        rlws_scheduler::get_pipeline_v2(chosen_pipline));
+    //        karl_scheduler::get_pipeline_v2(chosen_pipline));
     scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     reward = 0;
   } else {
     scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     reward = 1;  //(1 << 4);
   }
-  rlws_scheduler::update_weights(reward);
+  karl_scheduler::update_weights(reward);
   q_value_past = q_value_current;
 }
 
 // TODO: maintian delta equation
-void rlws_scheduler::update_weights(int reward) {
+void karl_scheduler::update_weights(int reward) {
   double delta = reward + discount_factor * q_value_current - q_value_past;
   int alpha_delta = static_cast<int>(learning_rate * delta);
 
@@ -1834,7 +1834,7 @@ void rlws_scheduler::update_weights(int reward) {
   }
 }
 
-void rlws_scheduler::compute_q_values(std::vector<int> &q_values,
+void karl_scheduler::compute_q_values(std::vector<int> &q_values,
                                       std::vector<int> &indices) {
   for (int i = 0; i < indices.size(); i++) {
     int q_value = 0;
@@ -1850,61 +1850,61 @@ void rlws_scheduler::compute_q_values(std::vector<int> &q_values,
   }
 }
 
-void rlws_scheduler::update_state_values() {
+void karl_scheduler::update_state_values() {
   // for entire gpu
-  double avg_global_mem_latency = rlws_scheduler::get_avg_global_mem_latency();
-  double l2_miss_percent = rlws_scheduler::get_l2_miss_percent();
+  double avg_global_mem_latency = karl_scheduler::get_avg_global_mem_latency();
+  double l2_miss_percent = karl_scheduler::get_l2_miss_percent();
   double num_mem_inst_exec_on_gpu =
-      rlws_scheduler::get_num_mem_inst_exec_on_gpu();
+      karl_scheduler::get_num_mem_inst_exec_on_gpu();
 
   // sm specific
   double num_warps_with_next_inst_as_mem_inst =
-      rlws_scheduler::get_num_warps_with_next_inst_as_mem_inst();
+      karl_scheduler::get_num_warps_with_next_inst_as_mem_inst();
   double num_warps_with_ready_alu_inst =
-      rlws_scheduler::get_num_warps_with_ready_alu_inst();
+      karl_scheduler::get_num_warps_with_ready_alu_inst();
   double num_mem_inst_exec_on_this_sm = *(stats->m_active_fu_mem_lanes);
-  double l1d_miss_percent = rlws_scheduler::get_l1d_miss_percent();
+  double l1d_miss_percent = karl_scheduler::get_l1d_miss_percent();
   double num_inst_issued_per_l1d_miss =
-      rlws_scheduler::get_num_inst_issued_per_l1d_miss();
+      karl_scheduler::get_num_inst_issued_per_l1d_miss();
   double gpu_shd_mem_resource_stall =
-      rlws_scheduler::get_gpu_shd_mem_resource_stall();
+      karl_scheduler::get_gpu_shd_mem_resource_stall();
   // double l1d_total_cache_pending_hits =
-  // rlws_scheduler::get_l1d_total_cache_pending_hits(); double
+  // karl_scheduler::get_l1d_total_cache_pending_hits(); double
   // pending_per_shd_stall =
-  // rlws_scheduler::get_l1d_pending_hits_per_shd_mem_resource_stall(); double
-  // num_warps_stc_mem_inst = rlws_scheduler::get_num_warps_stc_mem_inst();
-  // double gpgpu_n_stall_shd_mem = rlws_scheduler::get_gpgpu_n_stall_shd_mem();
+  // karl_scheduler::get_l1d_pending_hits_per_shd_mem_resource_stall(); double
+  // num_warps_stc_mem_inst = karl_scheduler::get_num_warps_stc_mem_inst();
+  // double gpgpu_n_stall_shd_mem = karl_scheduler::get_gpgpu_n_stall_shd_mem();
   // double L1D_total_cache_reservation_fails =
-  // rlws_scheduler::get_L1D_total_cache_reservation_fails();
-  state_values[0] = rlws_scheduler::get_bucket(avg_global_mem_latency, 2, 800);
-  state_values[1] = rlws_scheduler::get_bucket(l2_miss_percent, 2, 100);
+  // karl_scheduler::get_L1D_total_cache_reservation_fails();
+  state_values[0] = karl_scheduler::get_bucket(avg_global_mem_latency, 2, 800);
+  state_values[1] = karl_scheduler::get_bucket(l2_miss_percent, 2, 100);
   state_values[2] =
-      rlws_scheduler::get_bucket(num_mem_inst_exec_on_gpu, 8, 600);
+      karl_scheduler::get_bucket(num_mem_inst_exec_on_gpu, 8, 600);
   state_values[3] =
-      rlws_scheduler::get_bucket(num_warps_with_next_inst_as_mem_inst, 4, 24);
+      karl_scheduler::get_bucket(num_warps_with_next_inst_as_mem_inst, 4, 24);
   state_values[4] =
-      rlws_scheduler::get_bucket(num_warps_with_ready_alu_inst, 4, 24);
+      karl_scheduler::get_bucket(num_warps_with_ready_alu_inst, 4, 24);
   state_values[5] =
-      rlws_scheduler::get_bucket(num_mem_inst_exec_on_this_sm, 4, 40);
-  state_values[6] = rlws_scheduler::get_bucket(l1d_miss_percent, 8, 100);
+      karl_scheduler::get_bucket(num_mem_inst_exec_on_this_sm, 4, 40);
+  state_values[6] = karl_scheduler::get_bucket(l1d_miss_percent, 8, 100);
   state_values[7] =
-      rlws_scheduler::get_bucket(num_inst_issued_per_l1d_miss, 4, 100);
+      karl_scheduler::get_bucket(num_inst_issued_per_l1d_miss, 4, 100);
   state_values[8] =
-      rlws_scheduler::get_bucket(gpu_shd_mem_resource_stall, 8, 100);
+      karl_scheduler::get_bucket(gpu_shd_mem_resource_stall, 8, 100);
   // state_values[8] =
-  //  rlws_scheduler::get_bucket(l1d_total_cache_pending_hits, 8, 100);
-  //  state_values[8] = rlws_scheduler::get_bucket(pending_per_shd_stall, 100,
+  //  karl_scheduler::get_bucket(l1d_total_cache_pending_hits, 8, 100);
+  //  state_values[8] = karl_scheduler::get_bucket(pending_per_shd_stall, 100,
   //  1000);
-  // state_values[8] =  rlws_scheduler::get_bucket(num_warps_stc_mem_inst, 4,
+  // state_values[8] =  karl_scheduler::get_bucket(num_warps_stc_mem_inst, 4,
   // 24);
-  // state_values[8] = rlws_scheduler::get_bucket(gpgpu_n_stall_shd_mem, 8,
+  // state_values[8] = karl_scheduler::get_bucket(gpgpu_n_stall_shd_mem, 8,
   // 100);
   //  state_values[8] =
-  //  rlws_scheduler::get_bucket(L1D_total_cache_reservation_fails, 8, 100);
+  //  karl_scheduler::get_bucket(L1D_total_cache_reservation_fails, 8, 100);
 }
 
 // TODO:
-double rlws_scheduler::get_avg_global_mem_latency() {
+double karl_scheduler::get_avg_global_mem_latency() {
   auto simt_clusters =
       scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->getSIMTCluster();
   unsigned num_of_simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim
@@ -1942,7 +1942,7 @@ double rlws_scheduler::get_avg_global_mem_latency() {
   return avg_global_mem_latency;
 }
 
-// double rlws_scheduler::get_l2_miss_percent() {
+// double karl_scheduler::get_l2_miss_percent() {
 //   cache_stats l2_stats;
 //   struct cache_sub_stats l2_css;
 //   struct cache_sub_stats total_l2_css;
@@ -1958,7 +1958,7 @@ double rlws_scheduler::get_avg_global_mem_latency() {
 //   return  ((double)total_l2_css.misses / (double)total_l2_css.accesses);
 // }
 
-double rlws_scheduler::get_l2_miss_percent() {
+double karl_scheduler::get_l2_miss_percent() {
   auto simt_clusters =
       scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->getSIMTCluster();
   unsigned num_of_simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim
@@ -1997,7 +1997,7 @@ double rlws_scheduler::get_l2_miss_percent() {
   return l2_miss_percent;
 }
 
-double rlws_scheduler::get_num_warps_with_next_inst_as_mem_inst() {
+double karl_scheduler::get_num_warps_with_next_inst_as_mem_inst() {
   double num_warps_with_next_inst_as_mem_inst = 0;
 
   for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
@@ -2014,7 +2014,7 @@ double rlws_scheduler::get_num_warps_with_next_inst_as_mem_inst() {
   return num_warps_with_next_inst_as_mem_inst;
 }
 
-double rlws_scheduler::get_num_warps_with_ready_alu_inst() {
+double karl_scheduler::get_num_warps_with_ready_alu_inst() {
   double num_warps_with_ready_alu_inst = 0;
 
   for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
@@ -2030,7 +2030,7 @@ double rlws_scheduler::get_num_warps_with_ready_alu_inst() {
 }
 
 // TODO:
-double rlws_scheduler::get_num_mem_inst_exec_on_gpu() {
+double karl_scheduler::get_num_mem_inst_exec_on_gpu() {
   auto simt_clusters =
       scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->getSIMTCluster();
   unsigned num_of_simt_clusters = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim
@@ -2051,7 +2051,7 @@ double rlws_scheduler::get_num_mem_inst_exec_on_gpu() {
   return num_mem_inst_exec_on_gpu;
 }
 
-double rlws_scheduler::get_l1d_miss_percent() {
+double karl_scheduler::get_l1d_miss_percent() {
   // struct cache_sub_stats total_css;
   // struct cache_sub_stats css;
   // total_css.clear();
@@ -2073,7 +2073,7 @@ double rlws_scheduler::get_l1d_miss_percent() {
 }
 
 // TODO
-double rlws_scheduler::get_num_inst_issued_per_l1d_miss() {
+double karl_scheduler::get_num_inst_issued_per_l1d_miss() {
   unsigned num_warp_inst_issued = *(stats->m_num_sim_winsn);
   unsigned misses = shader->m_threadState->n_l1_mis_ac;
 
@@ -2084,7 +2084,7 @@ double rlws_scheduler::get_num_inst_issued_per_l1d_miss() {
   return num_inst_issued_per_l1d_miss;
 }
 
-double rlws_scheduler::get_num_warps_stc_mem_inst() {
+double karl_scheduler::get_num_warps_stc_mem_inst() {
   double num_warps_stc_mem_inst = 0;
 
   for (std::vector<shd_warp_t *>::iterator iter = m_supervised_warps.begin();
@@ -2106,7 +2106,7 @@ double rlws_scheduler::get_num_warps_stc_mem_inst() {
   return num_warps_stc_mem_inst;
 }
 
-double rlws_scheduler::get_gpu_shd_mem_resource_stall() {
+double karl_scheduler::get_gpu_shd_mem_resource_stall() {
   unsigned int gpu_shd_mem_resource_stall =
       stats->gpu_stall_shd_mem_breakdown[G_MEM_LD][BK_CONF] +
       stats->gpu_stall_shd_mem_breakdown[G_MEM_ST][BK_CONF] +
@@ -2120,7 +2120,7 @@ double rlws_scheduler::get_gpu_shd_mem_resource_stall() {
   return 1;
 }
 
-double rlws_scheduler::get_l1d_total_cache_pending_hits() {
+double karl_scheduler::get_l1d_total_cache_pending_hits() {
   struct cache_sub_stats total_css;
   struct cache_sub_stats css;
   total_css.clear();
@@ -2136,10 +2136,10 @@ double rlws_scheduler::get_l1d_total_cache_pending_hits() {
   return 1;
 }
 
-double rlws_scheduler::get_l1d_pending_hits_per_shd_mem_resource_stall() {
-  double pending_hits = rlws_scheduler::get_l1d_total_cache_pending_hits();
+double karl_scheduler::get_l1d_pending_hits_per_shd_mem_resource_stall() {
+  double pending_hits = karl_scheduler::get_l1d_total_cache_pending_hits();
   double shd_mem_resource_stall =
-      rlws_scheduler::get_gpu_shd_mem_resource_stall();
+      karl_scheduler::get_gpu_shd_mem_resource_stall();
 
   if (shd_mem_resource_stall != 0) {
     return pending_hits / shd_mem_resource_stall;
@@ -2147,13 +2147,13 @@ double rlws_scheduler::get_l1d_pending_hits_per_shd_mem_resource_stall() {
   return 1;
 }
 
-double rlws_scheduler::get_gpgpu_n_stall_shd_mem() {
+double karl_scheduler::get_gpgpu_n_stall_shd_mem() {
   if (stats->gpgpu_n_stall_shd_mem != 0)
     return (1 / stats->gpgpu_n_stall_shd_mem) * 100;
   return 1;
 }
 
-double rlws_scheduler::get_L1D_total_cache_reservation_fails() {
+double karl_scheduler::get_L1D_total_cache_reservation_fails() {
   struct cache_sub_stats total_css;
   struct cache_sub_stats css;
   total_css.clear();
@@ -2168,12 +2168,12 @@ double rlws_scheduler::get_L1D_total_cache_reservation_fails() {
   return 1;
 }
 
-unsigned int rlws_scheduler::stalls() {
+unsigned int karl_scheduler::stalls() {
   if (stats->shader_cycle_distro[2] != 0)
     return 1 / stats->shader_cycle_distro[2];
   return 1;
 }
-bool rlws_scheduler::should_explore() {
+bool karl_scheduler::should_explore() {
   std::srand(std::time(0));
   double random_number = ((double)std::rand() / (double)RAND_MAX);
 
@@ -2184,28 +2184,28 @@ bool rlws_scheduler::should_explore() {
   }
 }
 
-int rlws_scheduler::get_random_available_pipeline(
-    std::vector<rlws_scheduler::custom_pipeline> pipeline) {
+int karl_scheduler::get_random_available_pipeline(
+    std::vector<karl_scheduler::custom_pipeline> pipeline) {
   std::srand(std::time(0));
   int random_index = std::rand() % pipeline.size();
   return random_index;
 }
 
-int rlws_scheduler::get_index(std::vector<rlws_scheduler::custom_pipeline> vec,
-                              rlws_scheduler::custom_pipeline val) {
-  std::vector<rlws_scheduler::custom_pipeline>::iterator itr =
+int karl_scheduler::get_index(std::vector<karl_scheduler::custom_pipeline> vec,
+                              karl_scheduler::custom_pipeline val) {
+  std::vector<karl_scheduler::custom_pipeline>::iterator itr =
       find(vec.begin(), vec.end(), val);
   if (itr != vec.end()) return (itr - vec.begin());
   return -1;
 }
 
-int rlws_scheduler::get_random_action_index() {
+int karl_scheduler::get_random_action_index() {
   std::srand(std::time(0));
   int random_index = std::rand() % num_of_actions;
   return random_index;
 }
 
-int rlws_scheduler::get_best_action_index(std::vector<int> &q_values) {
+int karl_scheduler::get_best_action_index(std::vector<int> &q_values) {
   auto max_element_iterator =
       std::max_element(q_values.begin(), q_values.end());
   int max_element_index = max_element_iterator - q_values.begin();
@@ -2213,7 +2213,7 @@ int rlws_scheduler::get_best_action_index(std::vector<int> &q_values) {
   return max_element_index;
 }
 
-int rlws_scheduler::get_bucket(double value, int num_of_buckets,
+int karl_scheduler::get_bucket(double value, int num_of_buckets,
                                int max_value) {
   int bucket_size = max_value / num_of_buckets;
 
@@ -2228,13 +2228,13 @@ int rlws_scheduler::get_bucket(double value, int num_of_buckets,
   return num_of_buckets - 1;
 }
 
-rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
+karl_scheduler::custom_pipeline karl_scheduler::get_pipeline(
     const warp_inst_t &inst) {
-  rlws_scheduler::custom_pipeline pipline;
+  karl_scheduler::custom_pipeline pipline;
   switch (inst.op) {
     case NO_OP: {
       printf("%s \n", "NO_OP");
-      pipline = rlws_scheduler::custom_pipeline::NO;
+      pipline = karl_scheduler::custom_pipeline::NO;
       break;
     }
     case LOAD_OP:
@@ -2246,16 +2246,16 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
           inst.space.get_type() == param_space_kernel ||
           inst.space.get_type() == tex_space ||
           inst.space.get_type() == shared_space) {
-        pipline = rlws_scheduler::custom_pipeline::STCMEM;
+        pipline = karl_scheduler::custom_pipeline::STCMEM;
       } else {
-        pipline = rlws_scheduler::custom_pipeline::GMEM;
+        pipline = karl_scheduler::custom_pipeline::GMEM;
       }
       break;
     }
     case SFU_OP:
     case ALU_SFU_OP:
     case DP_OP: {
-      pipline = rlws_scheduler::custom_pipeline::SFU;
+      pipline = karl_scheduler::custom_pipeline::SFU;
       break;
     }
     case ALU_OP:
@@ -2266,22 +2266,22 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline(
     case CALL_OPS:
     case RET_OPS:
     case EXIT_OPS: {
-      pipline = rlws_scheduler::custom_pipeline::SP;
+      pipline = karl_scheduler::custom_pipeline::SP;
       break;
     }
     default: {
-      pipline = rlws_scheduler::custom_pipeline::OTHER;
+      pipline = karl_scheduler::custom_pipeline::OTHER;
       break;
     }
   }
   return pipline;
 }
 
-rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline_v2(op_type op) {
-  rlws_scheduler::custom_pipeline pipline;
+karl_scheduler::custom_pipeline karl_scheduler::get_pipeline_v2(op_type op) {
+  karl_scheduler::custom_pipeline pipline;
   switch (op) {
     case NO_OP: {
-      pipline = rlws_scheduler::custom_pipeline::NO;
+      pipline = karl_scheduler::custom_pipeline::NO;
       break;
     }
     case LOAD_OP:
@@ -2290,16 +2290,16 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline_v2(op_type op) {
     case TENSOR_CORE_STORE_OP:
     case MEMORY_BARRIER_OP: {
       if (is_local) {
-        pipline = rlws_scheduler::custom_pipeline::STCMEM;
+        pipline = karl_scheduler::custom_pipeline::STCMEM;
       } else {
-        pipline = rlws_scheduler::custom_pipeline::GMEM;
+        pipline = karl_scheduler::custom_pipeline::GMEM;
       }
       break;
     }
     case SFU_OP:
     case ALU_SFU_OP:
     case DP_OP: {
-      pipline = rlws_scheduler::custom_pipeline::SFU;
+      pipline = karl_scheduler::custom_pipeline::SFU;
       break;
     }
     case ALU_OP:
@@ -2310,17 +2310,17 @@ rlws_scheduler::custom_pipeline rlws_scheduler::get_pipeline_v2(op_type op) {
     case CALL_OPS:
     case RET_OPS:
     case EXIT_OPS: {
-      pipline = rlws_scheduler::custom_pipeline::SP;
+      pipline = karl_scheduler::custom_pipeline::SP;
       break;
     }
     default: {
-      pipline = rlws_scheduler::custom_pipeline::OTHER;
+      pipline = karl_scheduler::custom_pipeline::OTHER;
       break;
     }
   }
   return pipline;
 }
-// end RLWS
+// end KARL
 
 void shader_core_ctx::read_operands() {}
 
