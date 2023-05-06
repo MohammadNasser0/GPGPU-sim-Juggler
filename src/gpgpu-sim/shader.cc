@@ -162,7 +162,7 @@ void shader_core_ctx::create_front_pipeline() {
 void shader_core_ctx::create_schedulers() {
   m_scoreboard = new Scoreboard(m_sid, m_config->max_warps_per_shader, m_gpu);
 
-  // scedulers
+  // schedulers
   // must currently occur after all inputs have been initialized.
   std::string sched_config = m_config->gpgpu_scheduler_string;
   const concrete_scheduler scheduler =
@@ -174,10 +174,11 @@ void shader_core_ctx::create_schedulers() {
                       ? CONCRETE_SCHEDULER_GTO
                       : sched_config.find("old") != std::string::npos
                             ? CONCRETE_SCHEDULER_OLDEST_FIRST
-                            : sched_config.find("warp_limiting") !=
-                                      std::string::npos
+                            : sched_config.find("warp_limiting") != std::string::npos
                                   ? CONCRETE_SCHEDULER_WARP_LIMITING
-                                  : NUM_CONCRETE_SCHEDULERS;
+				  : sched_config.find("kaws") != std::string::npos 
+                                        ? CONCRETE_SCHEDULER_KAWS
+                                        : NUM_CONCRETE_SCHEDULERS;
   assert(scheduler != NUM_CONCRETE_SCHEDULERS);
 
   for (unsigned i = 0; i < m_config->gpgpu_num_sched_per_core; i++) {
@@ -221,6 +222,14 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
+        break;
+      case CONCRETE_SCHEDULER_KAWS:
+        schedulers.push_back(new kaws_scheduler(
+            m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
+            &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
+            &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
+            &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
+            &m_pipeline_reg[ID_OC_MEM], i));
         break;
       default:
         abort();
@@ -1568,6 +1577,62 @@ void swl_scheduler::order_warps() {
     abort();
   }
 }
+
+// KAWS
+
+std::unordered_map<long long, long long> kaws_scheduler::map_cta_to_num_inst_issued;
+
+void kaws_scheduler::order_warps() {
+  auto kernel = shader->get_kernel();
+  bool kernel_more_cta_left = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->kernel_more_cta_left(kernel);
+
+  if (kernel_more_cta_left) {
+    // order by oldest
+    printf("phase_one");
+    order_by_priority(m_next_cycle_prioritized_warps, m_supervised_warps,
+		      m_last_supervised_issued, m_supervised_warps.size(),
+		      ORDERED_PRIORITY_FUNC_ONLY,
+		      scheduler_unit::sort_warps_by_oldest_dynamic_id);
+  } else {
+    // kernel aware scheduling
+    printf("phase_two");
+    order_by_priority(m_next_cycle_prioritized_warps, m_supervised_warps,
+		      m_last_supervised_issued, m_supervised_warps.size(),
+		      ORDERED_PRIORITY_FUNC_ONLY,
+		      kaws_scheduler::kaws_priority_func);
+  }
+}
+
+void kaws_scheduler::do_on_warp_issued(
+    unsigned warp_id, unsigned num_issued,
+    const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
+  scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+
+  map_cta_to_num_inst_issued[(*prioritized_iter)->get_cta_id()] += 1;
+}
+
+bool kaws_scheduler::kaws_priority_func(shd_warp_t* warp1, shd_warp_t* warp2) {
+  long long cta1, cta2, inst_issued1, inst_issued2;
+
+  cta1 = warp1->get_cta_id();
+  cta2 = warp2->get_cta_id();
+
+  if (map_cta_to_num_inst_issued.find(cta1) == map_cta_to_num_inst_issued.end()) {
+    inst_issued1 = 0;
+  } else {
+    inst_issued1 = map_cta_to_num_inst_issued[cta1];
+  }
+
+  if (map_cta_to_num_inst_issued.find(cta2) == map_cta_to_num_inst_issued.end()) {
+    inst_issued2 = 0;
+  } else {
+    inst_issued2 = map_cta_to_num_inst_issued[cta2];
+  }
+
+  return inst_issued1 < inst_issued2;
+}
+
+// end KAWS
 
 void shader_core_ctx::read_operands() {}
 
