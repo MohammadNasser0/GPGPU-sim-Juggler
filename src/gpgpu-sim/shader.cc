@@ -1608,7 +1608,7 @@ void kaws_scheduler::do_on_warp_issued(
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
   scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
 
-  map_cta_to_num_inst_issued[(*prioritized_iter)->get_cta_id()] += 1;
+  map_cta_to_num_inst_issued[(*prioritized_iter)->get_cta_id()] += num_issued;
 }
 
 bool kaws_scheduler::kaws_priority_func(shd_warp_t* warp1, shd_warp_t* warp2) {
