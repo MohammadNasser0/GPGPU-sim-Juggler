@@ -571,6 +571,9 @@ class karl_scheduler : public scheduler_unit {
  public:
   enum custom_pipeline { NO, SP, SFU, GMEM, STCMEM, OTHER };
 
+  static std::unordered_map<long long, long long> map_cta_to_num_inst_issued;
+  int phase;
+
   shader_core_stats *stats;
   shader_core_ctx *shader;
   Scoreboard *scoreboard;
@@ -619,6 +622,8 @@ class karl_scheduler : public scheduler_unit {
     this->callNo = 0;
     actions = {NO, SP, SFU, GMEM, STCMEM, OTHER};
 
+    phase = 1;
+
     num_of_actions = int(actions.size());
     num_of_states = 9;
 
@@ -650,6 +655,8 @@ class karl_scheduler : public scheduler_unit {
     q_value_past = 1 / (1 - discount_factor);
     prioritized_warps_head = NULL;
   }
+
+  static bool kaws_priority_func(shd_warp_t* warp1, shd_warp_t* warp2);
 
   // weights and q values
   void update_weights(int reward);

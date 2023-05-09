@@ -1666,10 +1666,17 @@ void swl_scheduler::order_warps() {
 }
 
 // KARL
+
+std::unordered_map<long long, long long> karl_scheduler::map_cta_to_num_inst_issued;
+
 void karl_scheduler::order_warps() {
-  if (scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu
-          ->get_more_cta_left()) {
-    // phase 1
+  auto kernel = shader->get_kernel();
+  bool kernel_more_cta_left = scoreboard->m_gpu->gpgpu_ctx->the_gpgpusim->g_the_gpu->kernel_more_cta_left(kernel);
+
+  if (kernel_more_cta_left) {
+    // RLWS based scheduling
+    phase = 1;
+
     double new_lr = learning_rate - step;
     learning_rate = new_lr <= 0 ? step : new_lr;
 
@@ -1679,10 +1686,15 @@ void karl_scheduler::order_warps() {
     // double new_exploration_r = exploration_rate - step;
     // exploration_rate = new_exploration_r <= 0.04 ? 0.04 : new_exploration_r;
   } else {
-    // phase 2
-    learning_rate = const_learning_rate;
-    discount_factor = const_discount_factor;
-    // exploration_rate = const_exploration_rate;
+    // KAWS based scheduling
+    phase = 2;
+
+    order_by_priority(m_next_cycle_prioritized_warps, m_supervised_warps,
+		      m_last_supervised_issued, m_supervised_warps.size(),
+		      ORDERED_PRIORITY_FUNC_ONLY,
+		      karl_scheduler::kaws_priority_func);
+
+    return;
   }
 
   karl_scheduler::update_state_values();
@@ -1802,6 +1814,13 @@ void karl_scheduler::order_warps() {
 void karl_scheduler::do_on_warp_issued(
     unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
+  if (phase == 2 && num_issued != 0) {
+    scheduler_unit::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    map_cta_to_num_inst_issued[(*prioritized_iter)->get_cta_id()] += num_issued;
+
+    return;
+  }
+
   int reward;
   if (num_issued == 0) {
     reward = 0;  //-(1 << 4);
@@ -1819,6 +1838,27 @@ void karl_scheduler::do_on_warp_issued(
   }
   karl_scheduler::update_weights(reward);
   q_value_past = q_value_current;
+}
+
+bool karl_scheduler::kaws_priority_func(shd_warp_t* warp1, shd_warp_t* warp2) {
+  long long cta1, cta2, inst_issued1, inst_issued2;
+
+  cta1 = warp1->get_cta_id();
+  cta2 = warp2->get_cta_id();
+
+  if (map_cta_to_num_inst_issued.find(cta1) == map_cta_to_num_inst_issued.end()) {
+    inst_issued1 = 0;
+  } else {
+    inst_issued1 = map_cta_to_num_inst_issued[cta1];
+  }
+
+  if (map_cta_to_num_inst_issued.find(cta2) == map_cta_to_num_inst_issued.end()) {
+    inst_issued2 = 0;
+  } else {
+    inst_issued2 = map_cta_to_num_inst_issued[cta2];
+  }
+
+  return inst_issued1 < inst_issued2;
 }
 
 // TODO: maintian delta equation
