@@ -1139,7 +1139,8 @@ std::string gpgpu_sim::executed_kernel_info_string() {
 
   statout << "kernel_name = ";
   for (unsigned int k = 0; k < m_executed_kernel_names.size(); k++) {
-    statout << m_executed_kernel_names[k] << " ";
+    if (!this->collect_stats_every_x_cycles())
+      statout << m_executed_kernel_names[k] << " ";
   }
   statout << std::endl;
   statout << "kernel_launch_uid = ";

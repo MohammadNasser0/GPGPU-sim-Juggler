@@ -142,7 +142,7 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
       if (ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles())
       {
         total_cycles =  ctx->the_gpgpusim->g_the_gpu->gpu_tot_sim_cycle + ctx->the_gpgpusim->g_the_gpu->gpu_sim_cycle;
-        if ((total_cycles% ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles() == 0) && last_printed != total_cycles)
+        if ((total_cycles% ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles() == 0) && last_printed != total_cycles && total_cycles >= ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles())
         {
           last_printed = total_cycles;
           printf("The start of %d (%d) cycles stats \n", total_cycles/ ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles(),  ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles());
