@@ -176,7 +176,6 @@ void shader_core_ctx::create_schedulers() {
           ? CONCRETE_SCHEDULER_WARP_LIMITING
       : sched_config.find("rlws") != std::string::npos
           ? CONCRETE_SCHEDULER_RLWS
-          : NUM_CONCRETE_SCHEDULERS;
       : sched_config.find("kaws") != std::string::npos 
           ? CONCRETE_SCHEDULER_KAWS
           : NUM_CONCRETE_SCHEDULERS;
