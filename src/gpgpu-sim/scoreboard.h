@@ -65,6 +65,8 @@ class Scoreboard {
 
   class gpgpu_t *m_gpu;
   friend class rlws_scheduler;
+
+  friend class kaws_scheduler;
 };
 
 #endif /* SCOREBOARD_H_ */

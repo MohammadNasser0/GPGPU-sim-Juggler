@@ -325,6 +325,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_WARP_LIMITING,
   CONCRETE_SCHEDULER_OLDEST_FIRST,
   CONCRETE_SCHEDULER_RLWS,
+  CONCRETE_SCHEDULER_KAWS,
   NUM_CONCRETE_SCHEDULERS
 };
 static op_type chosen_pipline = op_type::NO_OP;
@@ -710,6 +711,45 @@ class rlws_scheduler : public scheduler_unit {
 };
 
 // end RLWS
+
+// KAWS
+
+class kaws_scheduler : public scheduler_unit {
+ public:
+  shader_core_ctx *shader;
+  Scoreboard *scoreboard;
+
+  static std::unordered_map<long long, long long> map_cta_to_num_inst_issued;
+
+  kaws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                   Scoreboard *scoreboard, simt_stack **simt,
+                   std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                   register_set *dp_out, register_set *sfu_out,
+                   register_set *int_out, register_set *tensor_core_out,
+                   std::vector<register_set *> &spec_cores_out,
+                   register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+  }
+
+  static bool kaws_priority_func(shd_warp_t* warp1, shd_warp_t* warp2);
+
+  virtual ~kaws_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    m_last_supervised_issued = m_supervised_warps.begin();
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+};
+
+// end KAWS
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
