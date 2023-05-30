@@ -67,6 +67,8 @@ class Scoreboard {
   friend class rlws_scheduler;
 
   friend class kaws_scheduler;
+  
+  friend class karl_scheduler;
 };
 
 #endif /* SCOREBOARD_H_ */
