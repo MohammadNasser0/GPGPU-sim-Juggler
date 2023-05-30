@@ -97,6 +97,8 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
     bool active = false;
     bool sim_cycles = false;
     ctx->the_gpgpusim->g_the_gpu->init();
+    long long int total_cycles;
+    long long int last_printed = -1;
     do {
       // check if a kernel has completed
       // launch operation on device if one is pending and can be run
@@ -135,6 +137,22 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
         }
       }
 
+      
+      // print based on cycles here This get called many times due to outer loop
+      if (ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles())
+      {
+        total_cycles =  ctx->the_gpgpusim->g_the_gpu->gpu_tot_sim_cycle + ctx->the_gpgpusim->g_the_gpu->gpu_sim_cycle;
+        if ((total_cycles% ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles() == 0) && last_printed != total_cycles)
+        {
+          last_printed = total_cycles;
+          printf("The start of %d (%d) cycles stats \n", total_cycles/ ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles(),  ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles());
+          ctx->the_gpgpusim->g_the_gpu->print_stats();
+          //ctx->the_gpgpusim->g_the_gpu->update_stats();
+          //ctx->print_simulation_time();
+          printf("The end of %d (%d) cycles stats \n", total_cycles/ ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles(),  ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles());
+        }
+      }      
+
       active = ctx->the_gpgpusim->g_the_gpu->active() ||
                !(ctx->the_gpgpusim->g_stream_manager->empty_protected());
 
@@ -144,7 +162,8 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
       fflush(stdout);
     }
     if (sim_cycles) {
-      ctx->the_gpgpusim->g_the_gpu->print_stats();
+      if (ctx->the_gpgpusim->g_the_gpu->collect_stats_every_kernal())
+        ctx->the_gpgpusim->g_the_gpu->print_stats();
       ctx->the_gpgpusim->g_the_gpu->update_stats();
       ctx->print_simulation_time();
     }

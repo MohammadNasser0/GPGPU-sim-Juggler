@@ -424,6 +424,10 @@ class gpgpu_sim_config : public power_config,
   unsigned int gpgpu_compute_capability_minor;
   unsigned long long liveness_message_freq;
 
+  // Stat collection configuration
+  bool collect_stats_every_kernal;
+  unsigned int collect_stats_every_x_cycles;
+
   friend class gpgpu_sim;
 };
 
@@ -535,6 +539,9 @@ class gpgpu_sim : public gpgpu_t {
 
   void perf_memcpy_to_gpu(size_t dst_start_addr, size_t count);
 
+
+  bool collect_stats_every_kernal() const;
+  unsigned int collect_stats_every_x_cycles() const;
   // The next three functions added to be used by the functional simulation
   // function
 

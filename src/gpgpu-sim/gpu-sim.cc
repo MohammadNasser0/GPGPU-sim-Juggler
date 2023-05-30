@@ -656,6 +656,14 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &(gpgpu_ctx->device_runtime->g_TB_launch_latency),
                          "thread block launch latency in cycles. Default: 0",
                          "0");
+  option_parser_register(opp, "-collect_stats_every_kernal", OPT_BOOL,
+                         &collect_stats_every_kernal,
+                         "Print the stats at the end of every kernel. Default: 1",
+                         "1");
+  option_parser_register(opp, "-collect_stats_every_x_cycles", OPT_INT32,
+                         &collect_stats_every_x_cycles,
+                         "Print the stats after 'X' cycles. Default: 0",
+                         "0");
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -939,6 +947,11 @@ const struct cudaDeviceProp *gpgpu_sim::get_prop() const {
 enum divergence_support_t gpgpu_sim::simd_model() const {
   return m_shader_config->model;
 }
+
+
+bool gpgpu_sim::collect_stats_every_kernal() const { return m_config.collect_stats_every_kernal; }
+
+unsigned int gpgpu_sim::collect_stats_every_x_cycles() const { return m_config.collect_stats_every_x_cycles; }
 
 void gpgpu_sim_config::init_clock_domains(void) {
   sscanf(gpgpu_clock_domains, "%lf:%lf:%lf:%lf", &core_freq, &icnt_freq,
