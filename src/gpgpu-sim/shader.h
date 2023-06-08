@@ -568,6 +568,10 @@ class swl_scheduler : public scheduler_unit {
 };
 
 // RLWS
+double const const_learning_rate = 0.0925;
+double const const_exploration_rate = 0.0375;
+double const const_discount_factor = 0.925;
+double const const_step = 0.0000125;
 
 class rlws_scheduler : public scheduler_unit {
  public:
@@ -587,11 +591,6 @@ class rlws_scheduler : public scheduler_unit {
   double learning_rate;
   double exploration_rate;
   double discount_factor;
-
-  double const_learning_rate;
-  double const_exploration_rate;
-  double const_discount_factor;
-  double const_step;
 
   double step;
 
@@ -623,11 +622,6 @@ class rlws_scheduler : public scheduler_unit {
 
     num_of_actions = int(actions.size());
     num_of_states = 9;
-
-    const_learning_rate = 0.0925;
-    const_exploration_rate = 0.0425;
-    const_discount_factor = 0.975;
-    const_step = 0.0000125;
     
     learning_rate = const_learning_rate;
     exploration_rate = const_exploration_rate;

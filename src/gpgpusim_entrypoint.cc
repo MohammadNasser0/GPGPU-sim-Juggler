@@ -99,6 +99,7 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
     ctx->the_gpgpusim->g_the_gpu->init();
     long long int total_cycles;
     long long int last_printed = -1;
+    bool last_none_kernel_printed = false;
     do {
       // check if a kernel has completed
       // launch operation on device if one is pending and can be run
@@ -150,6 +151,7 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
           //ctx->the_gpgpusim->g_the_gpu->update_stats();
           //ctx->print_simulation_time();
           printf("The end of %d (%d) cycles stats \n", total_cycles/ ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles(),  ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_cycles());
+          last_none_kernel_printed = true;
         }
       }      
 
@@ -162,7 +164,7 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
       fflush(stdout);
     }
     if (sim_cycles) {
-      if (ctx->the_gpgpusim->g_the_gpu->collect_stats_every_kernal())
+      if (ctx->the_gpgpusim->g_the_gpu->collect_stats_every_kernal() && total_cycles != last_printed)
         ctx->the_gpgpusim->g_the_gpu->print_stats();
       ctx->the_gpgpusim->g_the_gpu->update_stats();
       ctx->print_simulation_time();
