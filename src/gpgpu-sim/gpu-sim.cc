@@ -1139,14 +1139,7 @@ std::string gpgpu_sim::executed_kernel_info_string() {
 
   statout << "kernel_name = ";
   for (unsigned int k = 0; k < m_executed_kernel_names.size(); k++) {
-    if (!this->collect_stats_every_x_cycles())
-      statout << m_executed_kernel_names[k] << " ";
-    else
-    {
-      int total_cycles = gpu_tot_sim_cycle + gpu_sim_cycle;
-      if (total_cycles % this->collect_stats_every_x_cycles() == 0)
-        statout << total_cycles << " ";
-    }
+    statout << m_executed_kernel_names[k] << " ";
   }
   statout << std::endl;
   statout << "kernel_launch_uid = ";
@@ -1253,8 +1246,16 @@ void gpgpu_sim::clear_executed_kernel_info() {
 }
 void gpgpu_sim::gpu_print_stat() {
   FILE *statfout = stdout;
-
-  std::string kernel_info_str = executed_kernel_info_string();
+  std::string kernel_info_str;
+  unsigned long long total_cycles = gpu_tot_sim_cycle + gpu_sim_cycle;
+  if (this->collect_stats_every_x_cycles() && total_cycles % this->collect_stats_every_x_cycles() == 0 )
+  {
+    kernel_info_str = "kernel_name = " + std::to_string(total_cycles) + " \nkernel_launch_uid = \n" ;
+  }
+  else
+  {
+    kernel_info_str = executed_kernel_info_string();
+  }
   fprintf(statfout, "%s", kernel_info_str.c_str());
 
   printf("gpu_sim_cycle = %lld\n", gpu_sim_cycle);
@@ -1425,8 +1426,8 @@ void gpgpu_sim::gpu_print_stat() {
 
   time_vector_print();
   fflush(stdout);
-
-  clear_executed_kernel_info();
+  if (!this->collect_stats_every_x_cycles() || total_cycles % this->collect_stats_every_x_cycles() != 0 )
+    clear_executed_kernel_info();
 }
 
 // performance counter that are not local to one shader
