@@ -696,6 +696,8 @@ class gpgpu_sim : public gpgpu_t {
   friend class kaws_scheduler;
   
   friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
 };
 
 class exec_gpgpu_sim : public gpgpu_sim {

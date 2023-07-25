@@ -327,6 +327,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_RLWS,
   CONCRETE_SCHEDULER_KAWS,
   CONCRETE_SCHEDULER_KARL,
+  CONCRETE_SCHEDULER_RLWS,
   NUM_CONCRETE_SCHEDULERS
 };
 static op_type chosen_pipline = op_type::NO_OP;
@@ -898,6 +899,76 @@ class karl_scheduler : public scheduler_unit {
 };
 
 // end KARL
+
+// mlbws Scheduler
+
+class mlbws_scheduler : public scheduler_unit {
+ public:
+  shader_core_stats *stats;
+  shader_core_ctx *shader;
+  Scoreboard *scoreboard;
+  int id;
+  shd_warp_t* prioritized_warps_head;
+
+  int num_of_features;
+  int prediction_cycle_number;
+  std::vector<double> features;
+  string api_to_py;
+
+  String default_scheduler;
+  mlbws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                 Scoreboard *scoreboard, simt_stack **simt,
+                 std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                 register_set *dp_out, register_set *sfu_out,
+                 register_set *int_out, register_set *tensor_core_out,
+                 std::vector<register_set *> &spec_cores_out,
+                 register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->stats = stats;
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+    this->id = id;
+
+    num_of_features = 12;
+
+    // Do prediction every X cycle
+    prediction_cycle_number = 10000;
+    api_to_py = "???";
+
+    features = std::vector<int>(num_of_features, 0);
+    default_scheduler = GTO;
+  }
+
+  // This method connects to python using sockets and get the prediction
+  // The data need not to be processed as this will be done in python.
+  int predict();
+  
+  // get state values
+  void update_features_values();
+
+  unsigned long long  get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL();
+  unsigned long long  get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL();
+  unsigned long long  get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
+  unsigned long long  get_gpu_tot_sim_insn();
+  unsigned long long  get_gpu_total_sim_rate();
+  unsigned long long  get_gpu_stall_icnt2sh()
+  double get_partiton_level_parallism_util_total();
+  unsigned long long  get_L1I_total_cache_misses();
+  double  get_L1C_total_cache_miss_rate();
+  unsigned long long  get_L2_total_cache_pending_hits();
+  double  get_avg_mrq_latency();
+  unsigned long long  get_warp_occupancy_distribution_w31();
+
+  virtual ~rlws_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    m_last_supervised_issued = m_supervised_warps.begin();
+  }
+
+};
+// End of mlbws
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
