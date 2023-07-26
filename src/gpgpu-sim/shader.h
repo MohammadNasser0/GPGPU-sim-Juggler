@@ -515,7 +515,7 @@ class two_level_active_scheduler : virtual public scheduler_unit {
     unsigned inner_level_readin;
     unsigned outer_level_readin;
     int ret =
-        sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
+        sscanf(config_str, "%[^:]:%d:%d:%d", &m_max_active_warps,
                &inner_level_readin, &outer_level_readin);
     assert(3 == ret);
     m_inner_level_prioritization =
