@@ -57,6 +57,7 @@
 #include "stack.h"
 #include "stats.h"
 #include "traffic_breakdown.h"
+#include "l2cache.h"
 
 #define NO_OP_FLAG 0xFF
 
@@ -327,7 +328,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_RLWS,
   CONCRETE_SCHEDULER_KAWS,
   CONCRETE_SCHEDULER_KARL,
-  CONCRETE_SCHEDULER_RLWS,
+  CONCRETE_SCHEDULER_MLBWS,
   NUM_CONCRETE_SCHEDULERS
 };
 static op_type chosen_pipline = op_type::NO_OP;
@@ -440,7 +441,7 @@ class scheduler_unit {  // this can be copied freely, so can be used in std
   int m_id;
 };
 
-class lrr_scheduler : public scheduler_unit {
+class lrr_scheduler : virtual public scheduler_unit {
  public:
   lrr_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                 Scoreboard *scoreboard, simt_stack **simt,
@@ -459,7 +460,7 @@ class lrr_scheduler : public scheduler_unit {
   }
 };
 
-class gto_scheduler : public scheduler_unit {
+class gto_scheduler : virtual public scheduler_unit {
  public:
   gto_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                 Scoreboard *scoreboard, simt_stack **simt,
@@ -497,7 +498,7 @@ class oldest_scheduler : public scheduler_unit {
   }
 };
 
-class two_level_active_scheduler : public scheduler_unit {
+class two_level_active_scheduler : virtual public scheduler_unit {
  public:
   two_level_active_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                              Scoreboard *scoreboard, simt_stack **simt,
@@ -902,7 +903,9 @@ class karl_scheduler : public scheduler_unit {
 
 // mlbws Scheduler
 
-class mlbws_scheduler : public scheduler_unit {
+class mlbws_scheduler : public gto_scheduler, 
+                        public lrr_scheduler, 
+                        public two_level_active_scheduler {
  public:
   shader_core_stats *stats;
   shader_core_ctx *shader;
@@ -913,37 +916,45 @@ class mlbws_scheduler : public scheduler_unit {
   int num_of_features;
   int prediction_cycle_number;
   std::vector<double> features;
-  string api_to_py;
+  char algo_id;
 
-  String default_scheduler;
   mlbws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
-                 Scoreboard *scoreboard, simt_stack **simt,
-                 std::vector<shd_warp_t *> *warp, register_set *sp_out,
-                 register_set *dp_out, register_set *sfu_out,
-                 register_set *int_out, register_set *tensor_core_out,
-                 std::vector<register_set *> &spec_cores_out,
-                 register_set *mem_out, int id)
+                             Scoreboard *scoreboard, simt_stack **simt,
+                             std::vector<shd_warp_t *> *warp,
+                             register_set *sp_out, register_set *dp_out,
+                             register_set *sfu_out, register_set *int_out,
+                             register_set *tensor_core_out,
+                             std::vector<register_set *> &spec_cores_out,
+                             register_set *mem_out, int id, char *config_str)
       : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
                        sfu_out, int_out, tensor_core_out, spec_cores_out,
-                       mem_out, id) {
+                       mem_out, id),
+        gto_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        lrr_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        two_level_active_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id, config_str) {
     this->stats = stats;
     this->shader = shader;
     this->scoreboard = scoreboard;
     this->id = id;
 
-    num_of_features = 12;
+    this->num_of_features = 12;
 
     // Do prediction every X cycle
-    prediction_cycle_number = 10000;
-    api_to_py = "???";
+    this->prediction_cycle_number = 10000;
 
-    features = std::vector<int>(num_of_features, 0);
-    default_scheduler = GTO;
+    this->features = std::vector<double>(this->num_of_features, 0);
+    this->algo_id = '0'; // GTO
   }
 
   // This method connects to python using sockets and get the prediction
   // The data need not to be processed as this will be done in python.
-  int predict();
+  void predict();
   
   // get state values
   void update_features_values();
@@ -953,7 +964,7 @@ class mlbws_scheduler : public scheduler_unit {
   unsigned long long  get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
   unsigned long long  get_gpu_tot_sim_insn();
   unsigned long long  get_gpu_total_sim_rate();
-  unsigned long long  get_gpu_stall_icnt2sh()
+  unsigned long long  get_gpu_stall_icnt2sh();
   double get_partiton_level_parallism_util_total();
   unsigned long long  get_L1I_total_cache_misses();
   double  get_L1C_total_cache_miss_rate();
@@ -961,12 +972,15 @@ class mlbws_scheduler : public scheduler_unit {
   double  get_avg_mrq_latency();
   unsigned long long  get_warp_occupancy_distribution_w31();
 
-  virtual ~rlws_scheduler() {}
+  virtual ~mlbws_scheduler() {}
   virtual void order_warps();
   virtual void done_adding_supervised_warps() {
-    m_last_supervised_issued = m_supervised_warps.begin();
+    this->m_last_supervised_issued = this->m_supervised_warps.begin();
   }
-
+  protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
 };
 // End of mlbws
 
@@ -2258,6 +2272,8 @@ class shader_core_stats : public shader_core_stats_pod {
   friend class rlws_scheduler;
 
   friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
 };
 
 class memory_config;
@@ -2682,6 +2698,8 @@ class shader_core_ctx : public core_t {
   friend class rlws_scheduler;
 
   friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
 };
 
 class exec_shader_core_ctx : public shader_core_ctx {
@@ -2781,6 +2799,8 @@ class simt_core_cluster {
   friend class rlws_scheduler;
 
   friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
 };
 
 class exec_simt_core_cluster : public simt_core_cluster {

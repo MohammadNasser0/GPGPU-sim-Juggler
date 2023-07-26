@@ -189,6 +189,8 @@ void shader_core_ctx::create_schedulers() {
           ? CONCRETE_SCHEDULER_KAWS
       : sched_config.find("karl") != std::string::npos
           ? CONCRETE_SCHEDULER_KARL
+      : sched_config.find("mlbws") != std::string::npos
+          ? CONCRETE_SCHEDULER_MLBWS
           : NUM_CONCRETE_SCHEDULERS;
   assert(scheduler != NUM_CONCRETE_SCHEDULERS);
 
@@ -258,6 +260,13 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i));
         break;
+      case CONCRETE_SCHEDULER_MLBWS:
+        schedulers.push_back(new mlbws_scheduler(
+            m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
+            &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
+            &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
+            &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
+            &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
       default:
         abort();
     };
@@ -3109,7 +3118,7 @@ void printError(const char* message) {
     std::cerr << "Error: " << message << std::endl;
 }
 
-std::string sendPostRequest(std::string postData, const std::string& host, const std::string& port) {
+char sendPostRequest(std::string postData, const std::string& host, const std::string& port) {
     std::string endpoint = "/predict"; // Modify this with your actual endpoint
 
     std::ostringstream oss;
@@ -3125,7 +3134,7 @@ std::string sendPostRequest(std::string postData, const std::string& host, const
     int sockfd = socket(AF_INET, SOCK_STREAM, 0);
     if (sockfd == -1) {
         printError("socket");
-        return "";
+        return '#';
     }
 
     // Set up the server address
@@ -3133,7 +3142,7 @@ std::string sendPostRequest(std::string postData, const std::string& host, const
     if (server == NULL) {
         printError("gethostbyname");
         close(sockfd);
-        return "";
+        return '#';
     }
 
     struct sockaddr_in serv_addr;
@@ -3146,14 +3155,14 @@ std::string sendPostRequest(std::string postData, const std::string& host, const
     if (connect(sockfd, (struct sockaddr*)&serv_addr, sizeof(serv_addr)) == -1) {
         printError("connect");
         close(sockfd);
-        return "";
+        return '#';
     }
 
     // Send the HTTP POST request
     if (send(sockfd, request.c_str(), request.length(), 0) == -1) {
         printError("send");
         close(sockfd);
-        return "";
+        return '#';
     }
 
     // Receive and process the response
@@ -3169,7 +3178,8 @@ std::string sendPostRequest(std::string postData, const std::string& host, const
     int data_start = response.find("{");
     int data_end = response.find("}");
 
-    return response.substr(data_start + 10)[0];
+    std::string res = response.substr(data_start + 10);
+    return res.at(0);
 }
 
 // MLBWS
@@ -3178,36 +3188,80 @@ void mlbws_scheduler::order_warps() {
   mlbws_scheduler::update_features_values();
 
   // Do the prediction
-  int predicted_algo_idx = mlbws_scheduler::predict()
+  if ((this->shader->m_gpu->gpu_sim_cycle + this->shader->m_gpu->gpu_tot_sim_cycle) % this->shader->m_gpu->collect_stats_every_x_cycles())
+    mlbws_scheduler::predict();
+
+  if (this->algo_id == '0')
+  {
+    gto_scheduler::order_warps();
+  }
+  else if (this->algo_id == '1')
+  {
+    lrr_scheduler::order_warps();
+  }
+  else if (this->algo_id == '2')
+  {
+    two_level_active_scheduler::order_warps();
+  }
+  else
+  {
+    std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+    exit(0);
+  }
 
   // Call the algoritm chosen by the model
+  /*if (predicted_algo_id == "0") {
+    m_next_cycle_prioritized_warps.clear();
+    std::vector<shd_warp_t *>::const_iterator iter =
+        (m_last_supervised_issued == m_supervised_warps.end())
+            ? m_supervised_warps.begin()
+            : m_last_supervised_issued + 1;
+
+    for (unsigned count = 0; count < m_supervised_warps.size();
+         ++iter, ++count) {
+      if (iter == m_supervised_warps.end()) {
+        iter = m_supervised_warps.begin();
+      }
+      m_next_cycle_prioritized_warps.push_back(*iter);
+    }
+  } else if (predicted_algo_id == "1") {
+    m_next_cycle_prioritized_warps.clear();
+    std::vector<shd_warp_t *> temp = m_supervised_warps;
+
+    shd_warp_t *greedy_value = *m_last_supervised_issued;
+    m_next_cycle_prioritized_warps.push_back(greedy_value);
+
+    std::sort(temp.begin(), temp.end(),
+              scheduler_unit::sort_warps_by_oldest_dynamic_id);
+    std::vector<shd_warp_t *>::iterator iter = temp.begin();
+    for (unsigned count = 0; count < m_supervised_warps.size();
+         ++count, ++iter) {
+      if (*iter != greedy_value) {
+        m_next_cycle_prioritized_warps.push_back(*iter);
+      }
+    }
+  } 
+  else if(predicted_algo_id == "2")
+  {
+    m_next_cycle_prioritized_warps.clear();
+    std::vector<shd_warp_t *> temp = m_supervised_warps;
+
+    shd_warp_t *greedy_value = *m_last_supervised_issued;
+    m_next_cycle_prioritized_warps.push_back(greedy_value);
+
+   std::sort(temp.begin(), temp.end(), scheduler_unit::sort_warps_by_oldest_dynamic_id);
+    std::vector<shd_warp_t *>::iterator iter = temp.begin();
+    for (unsigned count = 0; count < m_supervised_warps.size(); ++count, ++iter) {
+      m_next_cycle_prioritized_warps.push_back(*iter);
+    } 
+  }*/
 
 }
 
-int mlbws_scheduler::predict()
+void mlbws_scheduler::predict()
 {
   // Issue a request to the python code and return the result
   this->update_features_values();
-
-  // Convert to json
-  // Send a post request to python API
-
-  return algo_idx;
-}
-
-void mlbws_scheduler::update_features_values() {
-  this->features[0] = this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL();
-  this->features[1] = this->get_gpu_total_sim_rate();
-  this->features[2] = this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL();
-  this->features[3] = this->get_gpu_stall_icnt2sh();
-  this->features[4] = this->get_warp_occupancy_distribution_w31();
-  this->features[5] = this->get_partiton_level_parallism_util_total();
-  this->features[6] = this->get_L1I_total_cache_misses();
-  this->features[7] = this->get_avg_mrq_latency();
-  this->features[8] = this->get_L1C_total_cache_miss_rate();
-  this->features[9] = this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
-  this->features[10] = this->get_gpu_tot_sim_insn();
-  this->features[11] = this->get_L2_total_cache_pending_hits();
 
   // No need to process the data, this will be done in the server side.
   // Convert the array to json shape string.
@@ -3227,9 +3281,22 @@ void mlbws_scheduler::update_features_values() {
            << "}";
   std::string  postData = js_str.str();
   // send request to the server
-  std::string alog_id = sendPostRequest(postData, "172.17.0.2", "5500");
+  this->algo_id = sendPostRequest(postData, "172.17.0.2", "5500");
+}
 
-  
+void mlbws_scheduler::update_features_values() {
+  this->features[0] = this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL();
+  this->features[1] = this->get_gpu_total_sim_rate();
+  this->features[2] = this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL();
+  this->features[3] = this->get_gpu_stall_icnt2sh();
+  this->features[4] = this->get_warp_occupancy_distribution_w31();
+  this->features[5] = this->get_partiton_level_parallism_util_total();
+  this->features[6] = this->get_L1I_total_cache_misses();
+  this->features[7] = this->get_avg_mrq_latency();
+  this->features[8] = this->get_L1C_total_cache_miss_rate();
+  this->features[9] = this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
+  this->features[10] = this->get_gpu_tot_sim_insn();
+  this->features[11] = this->get_L2_total_cache_pending_hits(); 
 }
 unsigned long long  mlbws_scheduler::get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL(){
   cache_stats core_cache_stats;
@@ -3255,7 +3322,7 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown_GLOBAL
 unsigned long long  mlbws_scheduler::get_gpu_tot_sim_insn(){
   unsigned long long gpu_tot_sim_insn = this->shader->m_gpu->gpu_tot_sim_insn;
   unsigned long long gpu_sim_insn = this->shader->m_gpu->gpu_sim_insn;
-  return gpu_tot_sim_insn + gpu_sim_insn
+  return gpu_tot_sim_insn + gpu_sim_insn;
 }
 
 unsigned long long  mlbws_scheduler::get_gpu_total_sim_rate(){
@@ -3323,6 +3390,7 @@ unsigned long long mlbws_scheduler::get_L2_total_cache_pending_hits(){
     total_l2_css.clear();
 
     for (unsigned i = 0; i < this->shader->m_memory_config->m_n_mem_sub_partition; i++) {
+    //invalid use of incomplete type 'struct memory_sub_partition'
       this->shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
       this->shader->m_gpu->m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
 
@@ -3342,6 +3410,27 @@ unsigned long long mlbws_scheduler::get_warp_occupancy_distribution_w31(){
   return this->m_stats->shader_cycle_distro[31 + 2];
 }
 
+void mlbws_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
+    const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
+      
+    if (this->algo_id == '0')
+    {
+      gto_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    }
+    else if (this->algo_id == '1')
+    {
+      lrr_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    }
+    else if (this->algo_id == '2')
+    {
+      two_level_active_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
 // End of MLBWS
 
 
