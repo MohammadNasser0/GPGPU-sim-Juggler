@@ -267,6 +267,7 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
+        break;
       default:
         abort();
     };
@@ -1666,7 +1667,8 @@ void two_level_active_scheduler::order_warps() {
             m_outer_level_prioritization);
     abort();
   }
-  assert(num_promoted == num_demoted);
+  if (this->scheduler_str.find("two_level_active") != std::string::npos)
+    assert(num_promoted == num_demoted);
 }
 
 swl_scheduler::swl_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
@@ -3186,10 +3188,22 @@ char sendPostRequest(std::string postData, const std::string& host, const std::s
 void mlbws_scheduler::order_warps() {
   // Get the features
   mlbws_scheduler::update_features_values();
-
+  unsigned long long cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
+  
   // Do the prediction
-  if ((this->shader->m_gpu->gpu_sim_cycle + this->shader->m_gpu->gpu_tot_sim_cycle) % this->shader->m_gpu->collect_stats_every_x_cycles())
+  /*if (this->first_prediction && cycles>1000)
+  {
     mlbws_scheduler::predict();
+    this->first_prediction = false;
+  }*/
+  if ( cycles > 0 && (cycles % this->prediction_cycle_number) == 0)
+  {
+    mlbws_scheduler::predict();
+  }
+  /*if (cycles == 0) // Reset the chosen algorithm to GTO on new benchmarks
+  {
+    this->algo_id = '0';
+  }*/
 
   if (this->algo_id == '0')
   {
@@ -3208,58 +3222,12 @@ void mlbws_scheduler::order_warps() {
     std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
     exit(0);
   }
-
-  // Call the algoritm chosen by the model
-  /*if (predicted_algo_id == "0") {
-    m_next_cycle_prioritized_warps.clear();
-    std::vector<shd_warp_t *>::const_iterator iter =
-        (m_last_supervised_issued == m_supervised_warps.end())
-            ? m_supervised_warps.begin()
-            : m_last_supervised_issued + 1;
-
-    for (unsigned count = 0; count < m_supervised_warps.size();
-         ++iter, ++count) {
-      if (iter == m_supervised_warps.end()) {
-        iter = m_supervised_warps.begin();
-      }
-      m_next_cycle_prioritized_warps.push_back(*iter);
-    }
-  } else if (predicted_algo_id == "1") {
-    m_next_cycle_prioritized_warps.clear();
-    std::vector<shd_warp_t *> temp = m_supervised_warps;
-
-    shd_warp_t *greedy_value = *m_last_supervised_issued;
-    m_next_cycle_prioritized_warps.push_back(greedy_value);
-
-    std::sort(temp.begin(), temp.end(),
-              scheduler_unit::sort_warps_by_oldest_dynamic_id);
-    std::vector<shd_warp_t *>::iterator iter = temp.begin();
-    for (unsigned count = 0; count < m_supervised_warps.size();
-         ++count, ++iter) {
-      if (*iter != greedy_value) {
-        m_next_cycle_prioritized_warps.push_back(*iter);
-      }
-    }
-  } 
-  else if(predicted_algo_id == "2")
-  {
-    m_next_cycle_prioritized_warps.clear();
-    std::vector<shd_warp_t *> temp = m_supervised_warps;
-
-    shd_warp_t *greedy_value = *m_last_supervised_issued;
-    m_next_cycle_prioritized_warps.push_back(greedy_value);
-
-   std::sort(temp.begin(), temp.end(), scheduler_unit::sort_warps_by_oldest_dynamic_id);
-    std::vector<shd_warp_t *>::iterator iter = temp.begin();
-    for (unsigned count = 0; count < m_supervised_warps.size(); ++count, ++iter) {
-      m_next_cycle_prioritized_warps.push_back(*iter);
-    } 
-  }*/
-
 }
 
 void mlbws_scheduler::predict()
 {
+  // Get app name
+  std::string app_name = this->get_app_name();
   // Issue a request to the python code and return the result
   this->update_features_values();
 
@@ -3278,6 +3246,8 @@ void mlbws_scheduler::predict()
            << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->features[9]
            << ",\"gpu_tot_sim_insn\":" << this->features[10]
            << ",\"L2_total_cache_pending_hits\":" << this->features[11]
+           << ",\"app_name\": \"" << app_name << "\""
+           << ",\"old\":" << this->algo_id
            << "}";
   std::string  postData = js_str.str();
   // send request to the server
@@ -3320,8 +3290,8 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown_GLOBAL
 }
 
 unsigned long long  mlbws_scheduler::get_gpu_tot_sim_insn(){
-  unsigned long long gpu_tot_sim_insn = this->shader->m_gpu->gpu_tot_sim_insn;
-  unsigned long long gpu_sim_insn = this->shader->m_gpu->gpu_sim_insn;
+  unsigned long long gpu_tot_sim_insn = this->m_shader->m_gpu->gpu_tot_sim_insn;
+  unsigned long long gpu_sim_insn = this->m_shader->m_gpu->gpu_sim_insn;
   return gpu_tot_sim_insn + gpu_sim_insn;
 }
 
@@ -3329,25 +3299,25 @@ unsigned long long  mlbws_scheduler::get_gpu_total_sim_rate(){
   time_t curr_time;
   time(&curr_time);
   unsigned long long elapsed_time =
-      MAX(curr_time - this->shader->m_gpu->gpgpu_ctx->the_gpgpusim->g_simulation_starttime, 1);
+      MAX(curr_time - this->m_shader->m_gpu->gpgpu_ctx->the_gpgpusim->g_simulation_starttime, 1);
 
   unsigned long long gpu_tot_sim_insn = this->get_gpu_tot_sim_insn();
   return (unsigned)(gpu_tot_sim_insn  / elapsed_time);
 }
 
 unsigned long long  mlbws_scheduler::get_gpu_stall_icnt2sh(){
-  return this->shader->m_gpu->gpu_stall_icnt2sh;
+  return this->m_shader->m_gpu->gpu_stall_icnt2sh;
 }
 
 double mlbws_scheduler::get_partiton_level_parallism_util_total(){
   unsigned long long partiton_reqs_in_parallel_util =
-                        this->shader->m_gpu->partiton_reqs_in_parallel_util;
+                        this->m_shader->m_gpu->partiton_reqs_in_parallel_util;
   unsigned long long partiton_reqs_in_parallel_util_total = 
-                        this->shader->m_gpu->partiton_reqs_in_parallel_util_total;
+                        this->m_shader->m_gpu->partiton_reqs_in_parallel_util_total;
   unsigned long long gpu_sim_cycle_parition_util = 
-                        this->shader->m_gpu->gpu_sim_cycle_parition_util;
+                        this->m_shader->m_gpu->gpu_sim_cycle_parition_util;
   unsigned long long gpu_tot_sim_cycle_parition_util = 
-                        this->shader->m_gpu->gpu_tot_sim_cycle_parition_util;
+                        this->m_shader->m_gpu->gpu_tot_sim_cycle_parition_util;
 
   return (double)(partiton_reqs_in_parallel_util + partiton_reqs_in_parallel_util_total) /
                     (gpu_sim_cycle_parition_util + gpu_tot_sim_cycle_parition_util);
@@ -3360,8 +3330,8 @@ unsigned long long  mlbws_scheduler::get_L1I_total_cache_misses(){
   total_css.clear();
   css.clear();
 
-  for (unsigned i = 0; i <  this->shader->m_config->n_simt_clusters; ++i) {
-    this->shader->m_gpu->m_cluster[i]->get_L1I_sub_stats(css);
+  for (unsigned i = 0; i <  this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1I_sub_stats(css);
     total_css += css;
   }
   return total_css.misses;
@@ -3373,8 +3343,8 @@ double  mlbws_scheduler::get_L1C_total_cache_miss_rate(){
 
   total_css.clear();
   css.clear();
-  for (unsigned i = 0; i < this->shader->m_config->n_simt_clusters; ++i) {
-    this->shader->m_gpu->m_cluster[i]->get_L1C_sub_stats(css);
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1C_sub_stats(css);
     total_css += css;
   }
   
@@ -3389,10 +3359,10 @@ unsigned long long mlbws_scheduler::get_L2_total_cache_pending_hits(){
     l2_css.clear();
     total_l2_css.clear();
 
-    for (unsigned i = 0; i < this->shader->m_memory_config->m_n_mem_sub_partition; i++) {
+    for (unsigned i = 0; i < this->m_shader->m_memory_config->m_n_mem_sub_partition; i++) {
     //invalid use of incomplete type 'struct memory_sub_partition'
-      this->shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
-      this->shader->m_gpu->m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
+      this->m_shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
+      this->m_shader->m_gpu->m_memory_sub_partition[i]->get_L2cache_sub_stats(l2_css);
 
       total_l2_css += l2_css;
     }
@@ -3401,8 +3371,8 @@ unsigned long long mlbws_scheduler::get_L2_total_cache_pending_hits(){
 }
 
 double  mlbws_scheduler::get_avg_mrq_latency(){
-  return (double)this->shader->m_cluster->m_memory_stats->tot_mrq_latency /
-                  this->shader->m_cluster->m_memory_stats->tot_mrq_num;
+  return (double)this->m_shader->m_cluster->m_memory_stats->tot_mrq_latency /
+                  this->m_shader->m_cluster->m_memory_stats->tot_mrq_num;
 }
 
 unsigned long long mlbws_scheduler::get_warp_occupancy_distribution_w31(){

@@ -515,17 +515,18 @@ class two_level_active_scheduler : virtual public scheduler_unit {
     unsigned inner_level_readin;
     unsigned outer_level_readin;
     int ret =
-        sscanf(config_str, "%[^:]:%d:%d:%d", &m_max_active_warps,
+        sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
                &inner_level_readin, &outer_level_readin);
     assert(3 == ret);
     m_inner_level_prioritization =
         (scheduler_prioritization_type)inner_level_readin;
     m_outer_level_prioritization =
         (scheduler_prioritization_type)outer_level_readin;
+    this->scheduler_str = config_str;
   }
   virtual ~two_level_active_scheduler() {}
   virtual void order_warps();
-  void add_supervised_warp_id(int i) {
+  virtual void add_supervised_warp_id(int i) {
     if (m_next_cycle_prioritized_warps.size() < m_max_active_warps) {
       m_next_cycle_prioritized_warps.push_back(&warp(i));
     } else {
@@ -540,12 +541,12 @@ class two_level_active_scheduler : virtual public scheduler_unit {
   virtual void do_on_warp_issued(
       unsigned warp_id, unsigned num_issued,
       const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
-
- private:
+  //private:
   std::deque<shd_warp_t *> m_pending_warps;
   scheduler_prioritization_type m_inner_level_prioritization;
   scheduler_prioritization_type m_outer_level_prioritization;
   unsigned m_max_active_warps;
+  std::string scheduler_str;
 };
 
 // Static Warp Limiting Scheduler
@@ -575,7 +576,7 @@ double const const_exploration_rate = 0.0375;
 double const const_discount_factor = 0.925;
 double const const_step = 0.0000125;
 
-class rlws_scheduler : public scheduler_unit {
+class rlws_scheduler : virtual public scheduler_unit {
  public:
   enum custom_pipeline { NO, SP, SFU, GMEM, STCMEM, OTHER };
 
@@ -750,7 +751,7 @@ class kaws_scheduler : public scheduler_unit {
 
 // KARL
 
-class karl_scheduler : public scheduler_unit {
+class karl_scheduler : virtual public scheduler_unit {
  public:
   enum custom_pipeline { NO, SP, SFU, GMEM, STCMEM, OTHER };
 
@@ -898,25 +899,18 @@ class karl_scheduler : public scheduler_unit {
     }
   }
 };
-
 // end KARL
 
 // mlbws Scheduler
-
 class mlbws_scheduler : public gto_scheduler, 
                         public lrr_scheduler, 
                         public two_level_active_scheduler {
  public:
-  shader_core_stats *stats;
-  shader_core_ctx *shader;
-  Scoreboard *scoreboard;
-  int id;
-  shd_warp_t* prioritized_warps_head;
-
   int num_of_features;
   int prediction_cycle_number;
   std::vector<double> features;
   char algo_id;
+  bool first_prediction;
 
   mlbws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                              Scoreboard *scoreboard, simt_stack **simt,
@@ -938,16 +932,12 @@ class mlbws_scheduler : public gto_scheduler,
         two_level_active_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
                        sfu_out, int_out, tensor_core_out, spec_cores_out,
                        mem_out, id, config_str) {
-    this->stats = stats;
-    this->shader = shader;
-    this->scoreboard = scoreboard;
-    this->id = id;
-
     this->num_of_features = 12;
 
     // Do prediction every X cycle
-    this->prediction_cycle_number = 10000;
-
+    //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
+    this->prediction_cycle_number = 500;
+    this->first_prediction = true;
     this->features = std::vector<double>(this->num_of_features, 0);
     this->algo_id = '0'; // GTO
   }
@@ -974,13 +964,71 @@ class mlbws_scheduler : public gto_scheduler,
 
   virtual ~mlbws_scheduler() {}
   virtual void order_warps();
+  virtual void add_supervised_warp_id(int i) {
+    if (this->algo_id == '0')
+    {
+      gto_scheduler::add_supervised_warp_id(i);
+    }
+    else if (this->algo_id == '1')
+    {
+      lrr_scheduler::add_supervised_warp_id(i);
+    }
+    else if(this->algo_id == '2')
+    {
+      two_level_active_scheduler::add_supervised_warp_id(i);
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
   virtual void done_adding_supervised_warps() {
-    this->m_last_supervised_issued = this->m_supervised_warps.begin();
+    if (this->algo_id == '0')
+    {
+      gto_scheduler::done_adding_supervised_warps();
+    }
+    else if (this->algo_id == '1')
+    {
+      lrr_scheduler::done_adding_supervised_warps();
+    }
+    else if(this->algo_id == '2')
+    {
+      two_level_active_scheduler::done_adding_supervised_warps();
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
   }
   protected:
   virtual void do_on_warp_issued(
       unsigned warp_id, unsigned num_issued,
       const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+
+  private:
+  std::string  get_app_name(){
+    char self_exe_path[1025];
+    std::stringstream exec_link;
+    exec_link << "/proc/self/exe";
+
+    ssize_t path_length = readlink(exec_link.str().c_str(), self_exe_path, 1024);
+    assert(path_length != -1);
+    self_exe_path[path_length] = '\0';
+
+    std::string bin_name = self_exe_path;
+
+    char *buf = strdup(bin_name.c_str());
+    char *token = strtok(buf, "/");
+    char *app_name;
+    while (token != NULL) {
+      app_name = token;
+      token = strtok(NULL, "/");
+    }
+    app_name = strtok(app_name, ".");
+    return app_name;
+  }
 };
 // End of mlbws
 
