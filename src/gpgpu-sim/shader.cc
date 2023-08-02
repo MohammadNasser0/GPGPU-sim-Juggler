@@ -56,6 +56,7 @@
 #include <netdb.h>
 #include <cstring> // For memset and memcpy
 #include <cstdlib> // For atoi
+#include <fcntl.h>
 
 #define PRIORITIZE_MSHR_OVER_WB 1
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
@@ -3138,6 +3139,15 @@ char sendPostRequest(std::string postData, const std::string& host, const std::s
         printError("socket");
         return '#';
     }
+
+    // Set the socket to blocking mode (By default it is blocking)
+    int flags = fcntl(sockfd, F_GETFL, 0);
+    if (flags == -1) {
+        printError("fcntl");
+        close(sockfd);
+        return '#';
+    }
+    fcntl(sockfd, F_SETFL, flags & ~O_NONBLOCK);
 
     // Set up the server address
     struct hostent* server = gethostbyname(host.c_str());

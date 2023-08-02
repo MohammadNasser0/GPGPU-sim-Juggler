@@ -936,7 +936,7 @@ class mlbws_scheduler : public gto_scheduler,
 
     // Do prediction every X cycle
     //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
-    this->prediction_cycle_number = 500;
+    this->prediction_cycle_number = 10000;
     this->first_prediction = true;
     this->features = std::vector<double>(this->num_of_features, 0);
     this->algo_id = '0'; // GTO
