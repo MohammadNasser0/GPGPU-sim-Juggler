@@ -3190,7 +3190,7 @@ char sendPostRequest(std::string postData, const std::string& host, const std::s
     int data_start = response.find("{");
     int data_end = response.find("}");
 
-    std::string res = response.substr(data_start + 10);
+    std::string res = response.substr(data_start + 10, 1);
     return res.at(0);
 }
 
@@ -3245,7 +3245,7 @@ void mlbws_scheduler::predict()
   // Convert the array to json shape string.
   std::stringstream js_str;
   js_str << "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->features[0]
-           << ",\"gpu_total_sim_rate\":" << this->features[1]
+           //<< ",\"gpu_total_sim_rate\":" << this->features[1]
            << ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->features[2]
            << ",\"gpu_stall_icnt2sh\":" << this->features[3]
            << ",\"distro_w31\":" << this->features[4]
@@ -3257,7 +3257,8 @@ void mlbws_scheduler::predict()
            << ",\"gpu_tot_sim_insn\":" << this->features[10]
            << ",\"L2_total_cache_pending_hits\":" << this->features[11]
            << ",\"app_name\": \"" << app_name << "\""
-           << ",\"old\":" << this->algo_id
+           << ",\"algo\":" << this->algo_id
+           << ",\"shader\":" << this->m_shader->get_sid()
            << "}";
   std::string  postData = js_str.str();
   // send request to the server
@@ -3282,6 +3283,9 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_fail_stats_breakdown_I
   cache_stats core_cache_stats;
   unsigned access_type = mem_access_type::INST_ACC_R;
   unsigned status = cache_reservation_fail_reason::MSHR_MERGE_ENRTY_FAIL;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
   return core_cache_stats.get_fail_stats_array()[access_type][status];
 }
 
@@ -3289,6 +3293,9 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown_INST_A
   cache_stats core_cache_stats;
   unsigned access_type = mem_access_type::INST_ACC_R;
   unsigned status = cache_request_status::RESERVATION_FAIL;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
   return core_cache_stats.get_stats_array()[access_type][status];
 }
 
@@ -3296,6 +3303,9 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown_GLOBAL
   cache_stats core_cache_stats;
   unsigned access_type = mem_access_type::GLOBAL_ACC_R;
   unsigned status = cache_request_status::HIT;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
   return core_cache_stats.get_stats_array()[access_type][status];
 }
 
