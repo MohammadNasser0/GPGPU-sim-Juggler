@@ -955,12 +955,12 @@ class mlbws_scheduler : public gto_scheduler,
   unsigned long long  get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
   unsigned long long  get_gpu_tot_sim_insn();
   unsigned long long  get_gpu_total_sim_rate();
-  unsigned long long  get_gpu_stall_icnt2sh();
+  unsigned int  get_gpu_stall_icnt2sh();
   double get_partiton_level_parallism_util_total();
   unsigned long long  get_L1I_total_cache_misses();
   double  get_L1C_total_cache_miss_rate();
   unsigned long long  get_L2_total_cache_pending_hits();
-  double  get_avg_mrq_latency();
+  unsigned long long  get_avg_mrq_latency();
   unsigned long long  get_warp_occupancy_distribution_w31();
 
   virtual ~mlbws_scheduler() {}
