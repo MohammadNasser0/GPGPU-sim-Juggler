@@ -515,6 +515,7 @@ class two_level_active_scheduler : virtual public scheduler_unit {
     unsigned inner_level_readin;
     unsigned outer_level_readin;
     int ret =
+        //sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
         sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
                &inner_level_readin, &outer_level_readin);
     assert(3 == ret);
@@ -954,7 +955,7 @@ class mlbws_scheduler : public gto_scheduler,
   unsigned long long  get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
   unsigned long long  get_gpu_tot_sim_insn();
   unsigned long long  get_gpu_total_sim_rate();
-  unsigned long long  get_gpu_stall_icnt2sh();
+  unsigned int  get_gpu_stall_icnt2sh();
   double get_partiton_level_parallism_util_total();
   unsigned long long  get_L1I_total_cache_misses();
   double  get_L1C_total_cache_miss_rate();

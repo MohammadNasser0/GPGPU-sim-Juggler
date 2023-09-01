@@ -57,7 +57,7 @@
 #include <cstring> // For memset and memcpy
 #include <cstdlib> // For atoi
 #include <fcntl.h>
-
+#include <chrono>
 #define PRIORITIZE_MSHR_OVER_WB 1
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
@@ -3121,7 +3121,7 @@ void printError(const char* message) {
     std::cerr << "Error: " << message << std::endl;
 }
 
-char sendPostRequest(std::string postData, const std::string& host, const std::string& port) {
+char sendPostRequest(std::string postData, const std::string& host, const int& port, const long long& timestamp) {
     std::string endpoint = "/predict"; // Modify this with your actual endpoint
 
     std::ostringstream oss;
@@ -3160,7 +3160,7 @@ char sendPostRequest(std::string postData, const std::string& host, const std::s
     struct sockaddr_in serv_addr;
     memset(&serv_addr, 0, sizeof(serv_addr));
     serv_addr.sin_family = AF_INET;
-    serv_addr.sin_port = htons(atoi(port.c_str())); // Convert string to integer
+    serv_addr.sin_port = htons(port);
     memcpy(&serv_addr.sin_addr.s_addr, server->h_addr, server->h_length);
 
     // Connect to the server
@@ -3189,8 +3189,14 @@ char sendPostRequest(std::string postData, const std::string& host, const std::s
     close(sockfd);
     int data_start = response.find("{");
     int data_end = response.find("}");
-
-    std::string res = response.substr(data_start + 10);
+    std::string res = response.substr(data_start + 10, 1);
+    std::string rcvTimeStr = response.substr(data_start + 19);
+    rcvTimeStr = rcvTimeStr.substr(0, rcvTimeStr.length() - 1);
+    long long rcvTime = std::stoll(rcvTimeStr);
+    //std::time_t time = static_cast<std::time_t>(rcvTime);
+    //std::cout << "time: "<< time << std::endl;
+    //std::cout << "timestamp: " << timestamp << std::endl;
+    assert(timestamp == rcvTime);
     return res.at(0);
 }
 
@@ -3206,9 +3212,10 @@ void mlbws_scheduler::order_warps() {
     mlbws_scheduler::predict();
     this->first_prediction = false;
   }*/
-  if ( cycles > 0 && (cycles % this->prediction_cycle_number) == 0)
+  if ( cycles > 0 && (cycles % this->prediction_cycle_number) == 0 && this->first_prediction)
   {
     mlbws_scheduler::predict();
+    this->first_prediction = false;
   }
   /*if (cycles == 0) // Reset the chosen algorithm to GTO on new benchmarks
   {
@@ -3240,48 +3247,62 @@ void mlbws_scheduler::predict()
   std::string app_name = this->get_app_name();
   // Issue a request to the python code and return the result
   this->update_features_values();
-
   // No need to process the data, this will be done in the server side.
   // Convert the array to json shape string.
+  // Get the current time point
+  auto currentTime = std::chrono::high_resolution_clock::now();
+
+    // Get the duration since epoch in nanoseconds
+  auto durationSinceEpoch = currentTime.time_since_epoch();
+
+    // Convert the duration to a long long value representing nanoseconds
+  long long timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(durationSinceEpoch).count();
+
+  
   std::stringstream js_str;
-  js_str << "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->features[0]
-           << ",\"gpu_total_sim_rate\":" << this->features[1]
-           << ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->features[2]
-           << ",\"gpu_stall_icnt2sh\":" << this->features[3]
-           << ",\"distro_w31\":" << this->features[4]
-           << ",\"partiton_level_parallism_util_total\":" << this->features[5]
-           << ",\"L1I_total_cache_misses\":" << this->features[6]
-           << ",\"avg_mrq_latency\":" << this->features[7]
-           << ",\"L1C_total_cache_miss_rate\":" << this->features[8]
-           << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->features[9]
-           << ",\"gpu_tot_sim_insn\":" << this->features[10]
-           << ",\"L2_total_cache_pending_hits\":" << this->features[11]
+  js_str << "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL()
+           //<< ",\"gpu_total_sim_rate\":" << this->features[1]
+           << ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL()
+           << ",\"gpu_stall_icnt2sh\":" << this->get_gpu_stall_icnt2sh()
+           //<< ",\"distro_w31\":" << this->features[4]
+           << ",\"partiton_level_parallism_util_total\":" << this->get_partiton_level_parallism_util_total()
+           << ",\"L1I_total_cache_misses\":" << this->get_L1I_total_cache_misses()
+           << ",\"avg_mrq_latency\":" << this->get_avg_mrq_latency()
+           << ",\"L1C_total_cache_miss_rate\":" << this->get_L1C_total_cache_miss_rate()
+           << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT()
+           << ",\"gpu_tot_sim_insn\":" << this->get_gpu_tot_sim_insn()
+           << ",\"L2_total_cache_pending_hits\":" << this->get_L2_total_cache_pending_hits()
            << ",\"app_name\": \"" << app_name << "\""
-           << ",\"old\":" << this->algo_id
+           << ",\"algo\":" << this->algo_id
+           << ",\"shader\":" << this->m_shader->get_sid()
+           << ",\"time\":" << timestamp
            << "}";
   std::string  postData = js_str.str();
   // send request to the server
-  this->algo_id = sendPostRequest(postData, "172.17.0.2", "5500");
+  this->algo_id = sendPostRequest(postData, "172.17.0.4", 5502, timestamp);
 }
 
 void mlbws_scheduler::update_features_values() {
-  this->features[0] = this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL();
-  this->features[1] = this->get_gpu_total_sim_rate();
-  this->features[2] = this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL();
-  this->features[3] = this->get_gpu_stall_icnt2sh();
-  this->features[4] = this->get_warp_occupancy_distribution_w31();
-  this->features[5] = this->get_partiton_level_parallism_util_total();
-  this->features[6] = this->get_L1I_total_cache_misses();
-  this->features[7] = this->get_avg_mrq_latency();
-  this->features[8] = this->get_L1C_total_cache_miss_rate();
-  this->features[9] = this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
-  this->features[10] = this->get_gpu_tot_sim_insn();
-  this->features[11] = this->get_L2_total_cache_pending_hits(); 
+  //this->features[0] = this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL();
+  //this->features[1] = this->get_gpu_total_sim_rate();
+  //this->features[2] = this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL();
+  //this->features[3] = this->get_gpu_stall_icnt2sh();
+  //this->features[4] = this->get_warp_occupancy_distribution_w31();
+  //this->features[5] = this->get_partiton_level_parallism_util_total();
+  //this->features[6] = this->get_L1I_total_cache_misses();
+  //this->features[7] = this->get_avg_mrq_latency();
+  //this->features[8] = this->get_L1C_total_cache_miss_rate();
+  //this->features[9] = this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
+  //this->features[10] = this->get_gpu_tot_sim_insn();
+  //this->features[11] = this->get_L2_total_cache_pending_hits(); 
 }
 unsigned long long  mlbws_scheduler::get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL(){
   cache_stats core_cache_stats;
   unsigned access_type = mem_access_type::INST_ACC_R;
   unsigned status = cache_reservation_fail_reason::MSHR_MERGE_ENRTY_FAIL;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
   return core_cache_stats.get_fail_stats_array()[access_type][status];
 }
 
@@ -3289,6 +3310,9 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown_INST_A
   cache_stats core_cache_stats;
   unsigned access_type = mem_access_type::INST_ACC_R;
   unsigned status = cache_request_status::RESERVATION_FAIL;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
   return core_cache_stats.get_stats_array()[access_type][status];
 }
 
@@ -3296,6 +3320,9 @@ unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown_GLOBAL
   cache_stats core_cache_stats;
   unsigned access_type = mem_access_type::GLOBAL_ACC_R;
   unsigned status = cache_request_status::HIT;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
   return core_cache_stats.get_stats_array()[access_type][status];
 }
 
@@ -3315,8 +3342,8 @@ unsigned long long  mlbws_scheduler::get_gpu_total_sim_rate(){
   return (unsigned)(gpu_tot_sim_insn  / elapsed_time);
 }
 
-unsigned long long  mlbws_scheduler::get_gpu_stall_icnt2sh(){
-  return this->m_shader->m_gpu->gpu_stall_icnt2sh;
+unsigned int  mlbws_scheduler::get_gpu_stall_icnt2sh(){
+  return this->m_shader->m_gpu->gpu_stall_icnt2sh_saved;
 }
 
 double mlbws_scheduler::get_partiton_level_parallism_util_total(){
@@ -3381,7 +3408,7 @@ unsigned long long mlbws_scheduler::get_L2_total_cache_pending_hits(){
 }
 
 unsigned long long mlbws_scheduler::get_avg_mrq_latency(){
-  return this->m_shader->m_cluster->m_memory_stats->tot_mrq_latency /
+  return (unsigned long long)this->m_shader->m_cluster->m_memory_stats->tot_mrq_latency /
                   this->m_shader->m_cluster->m_memory_stats->tot_mrq_num;
 }
 
@@ -4624,7 +4651,7 @@ void gpgpu_sim::shader_print_scheduler_stat(FILE *fout,
     fprintf(fout, "%d, ", warp_id);
   }
 
-  fprintf(fout, "\ndistro:\n");
+  fprintf(fout, "\ndistro:");
   // Then print out the distribution of instuctions issued
   for (std::vector<unsigned>::const_iterator iter = distro.begin();
        iter != distro.end(); iter++) {
