@@ -961,7 +961,19 @@ class mlbws_scheduler : public gto_scheduler,
   double  get_L1C_total_cache_miss_rate();
   unsigned long long  get_L2_total_cache_pending_hits();
   unsigned long long  get_avg_mrq_latency();
-  unsigned long long  get_warp_occupancy_distribution_w31();
+  unsigned long long  get_warp_occupancy_distribution(int idx);
+
+  unsigned long long  get_L2_cache_stats_breakdown(unsigned access_type, unsigned status);
+
+  unsigned long long  get_gpu_tot_occupancy();
+  float  get_L2_BW_total();
+  unsigned long long  get_L1I_total_cache_accesses();
+  unsigned long long  get_L1D_total_cache_misses();
+  unsigned long long  get_L1D_total_cache_pending_hits();
+  unsigned long long  get_L1D_total_cache_reservation_fails();
+  unsigned long long  get_L1C_total_cache_accesses();
+  unsigned long long  get_Total_core_cache_stats_breakdown(unsigned access_type, unsigned status);
+  float  get_gpu_tot_ipc();
 
   virtual ~mlbws_scheduler() {}
   virtual void order_warps();

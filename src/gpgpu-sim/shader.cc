@@ -3215,7 +3215,7 @@ void mlbws_scheduler::order_warps() {
   if ( cycles > 0 && (cycles % this->prediction_cycle_number) == 0 && this->first_prediction)
   {
     mlbws_scheduler::predict();
-    this->first_prediction = false;
+    //this->first_prediction = false;
   }
   /*if (cycles == 0) // Reset the chosen algorithm to GTO on new benchmarks
   {
@@ -3260,26 +3260,50 @@ void mlbws_scheduler::predict()
 
   
   std::stringstream js_str;
-  js_str << "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL()
+  js_str << "{\"gpu_tot_ipc\":" << this->get_gpu_tot_ipc()
+           //<< "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL()
            //<< ",\"gpu_total_sim_rate\":" << this->features[1]
-           << ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL()
-           << ",\"gpu_stall_icnt2sh\":" << this->get_gpu_stall_icnt2sh()
-           //<< ",\"distro_w31\":" << this->features[4]
-           << ",\"partiton_level_parallism_util_total\":" << this->get_partiton_level_parallism_util_total()
-           << ",\"L1I_total_cache_misses\":" << this->get_L1I_total_cache_misses()
-           << ",\"avg_mrq_latency\":" << this->get_avg_mrq_latency()
-           << ",\"L1C_total_cache_miss_rate\":" << this->get_L1C_total_cache_miss_rate()
-           << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT()
-           << ",\"gpu_tot_sim_insn\":" << this->get_gpu_tot_sim_insn()
-           << ",\"L2_total_cache_pending_hits\":" << this->get_L2_total_cache_pending_hits()
+           //<< ",\"gpu_tot_sim_cycle\":" << this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle
+           //<< ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL()
+           //<< ",\"gpu_stall_icnt2sh\":" << this->get_gpu_stall_icnt2sh()
+           ////<< ",\"distro_w31\":" << this->features[4]
+           //<< ",\"partiton_level_parallism_util_total\":" << this->get_partiton_level_parallism_util_total()
+           //<< ",\"L1I_total_cache_misses\":" << this->get_L1I_total_cache_misses()
+           //<< ",\"avg_mrq_latency\":" << this->get_avg_mrq_latency()
+           //<< ",\"L1C_total_cache_miss_rate\":" << this->get_L1C_total_cache_miss_rate()
+           //<< ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT()
+           //<< ",\"gpu_tot_sim_insn\":" << this->get_gpu_tot_sim_insn()
+           //<< ",\"L2_total_cache_pending_hits\":" << this->get_L2_total_cache_pending_hits()
            << ",\"app_name\": \"" << app_name << "\""
            << ",\"algo\":" << this->algo_id
            << ",\"shader\":" << this->m_shader->get_sid()
            << ",\"time\":" << timestamp
            << "}";
+/*
+  std::stringstream js_str2;
+  js_str2 << "{\"gpu_tot_sim_cycle\":" << this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle
+           << ",\"gpu_tot_sim_insn\":" << this->get_gpu_tot_sim_insn()
+           << ",\"gpu_tot_occupancy\":" << this->get_gpu_tot_occupancy()
+           << ",\"L2_BW_total\":" << this->get_L2_BW_total()
+           << ",\"L1I_total_cache_accesses\":" << this->get_L1I_total_cache_accesses()
+           << ",\"L1I_total_cache_misses\":" << this->get_L1I_total_cache_misses()
+           << ",\"L1D_total_cache_misses\":" << this->get_L1D_total_cache_misses()
+           << ",\"L1D_total_cache_pending_hits\":" << this->get_L1D_total_cache_pending_hits()
+           << ",\"L1D_total_cache_reservation_fails\":" << this->get_L1D_total_cache_reservation_fails()
+           << ",\"L1C_total_cache_accesses\":" << this->get_L1C_total_cache_accesses()
+           << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->get_Total_core_cache_stats_breakdown(
+                              mem_access_type::GLOBAL_ACC_R, cache_request_status::HIT)
+           << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_MISS\":" << this->get_Total_core_cache_stats_breakdown(
+                              mem_access_type::GLOBAL_ACC_R, cache_request_status::MISS)
+           << ",\"app_name\": \"" << app_name << "\""
+           << ",\"algo\":" << this->algo_id
+           << ",\"shader\":" << this->m_shader->get_sid()
+           << ",\"time\":" << timestamp
+           << "}";*/
+  
   std::string  postData = js_str.str();
   // send request to the server
-  this->algo_id = sendPostRequest(postData, "172.17.0.4", 5502, timestamp);
+  this->algo_id = sendPostRequest(postData, "172.17.0.2", 5502, timestamp);
 }
 
 void mlbws_scheduler::update_features_values() {
@@ -3412,9 +3436,114 @@ unsigned long long mlbws_scheduler::get_avg_mrq_latency(){
                   this->m_shader->m_cluster->m_memory_stats->tot_mrq_num;
 }
 
-unsigned long long mlbws_scheduler::get_warp_occupancy_distribution_w31(){
+unsigned long long mlbws_scheduler::get_warp_occupancy_distribution(int idx){
   // 31 + 2 used instead of 31 because the number is printed after reducing it by 2
-  return this->m_stats->shader_cycle_distro[31 + 2];
+  return this->m_stats->shader_cycle_distro[idx + 2];
+}
+
+unsigned long long mlbws_scheduler::get_L2_cache_stats_breakdown(unsigned access_type, unsigned status){
+  cache_stats l2_stats;
+  for (unsigned i = 0; i < this->m_shader->m_memory_config->m_n_mem_sub_partition; i++) {
+      this->m_shader->m_gpu->m_memory_sub_partition[i]->accumulate_L2cache_stats(l2_stats);
+      
+  }
+  return l2_stats.get_stats_array()[access_type][status];
+}
+
+unsigned long long  mlbws_scheduler::get_gpu_tot_occupancy(){
+  return (this->m_shader->m_gpu->gpu_occupancy + this->m_shader->m_gpu->gpu_tot_occupancy).get_occ_fraction() * 100;
+}
+
+float  mlbws_scheduler::get_L2_BW_total(){
+  return ((float)((this->m_shader->m_gpu->partiton_replys_in_parallel +
+                   this->m_shader->m_gpu->partiton_replys_in_parallel_total) *
+                  32) /
+          ((this->m_shader->m_gpu->gpu_tot_sim_cycle + this->m_shader->m_gpu->gpu_sim_cycle) * this->m_shader->m_gpu->m_config.icnt_period)) /
+             1000000000;
+}
+unsigned long long  mlbws_scheduler::get_L1I_total_cache_accesses(){
+  cache_sub_stats total_css;
+  cache_sub_stats css;
+
+  total_css.clear();
+  css.clear();
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1I_sub_stats(css);
+    total_css += css;
+  }
+  
+  return total_css.accesses;
+}
+
+unsigned long long  mlbws_scheduler::get_L1D_total_cache_misses(){
+  cache_sub_stats total_css;
+  cache_sub_stats css;
+
+  total_css.clear();
+  css.clear();
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1D_sub_stats(css);
+    total_css += css;
+  }
+  
+  return total_css.misses;
+}
+
+unsigned long long  mlbws_scheduler::get_L1D_total_cache_pending_hits(){
+  cache_sub_stats total_css;
+  cache_sub_stats css;
+
+  total_css.clear();
+  css.clear();
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1D_sub_stats(css);
+    total_css += css;
+  }
+  
+  return total_css.pending_hits;
+}
+
+unsigned long long  mlbws_scheduler::get_L1D_total_cache_reservation_fails(){
+  cache_sub_stats total_css;
+  cache_sub_stats css;
+
+  total_css.clear();
+  css.clear();
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1D_sub_stats(css);
+    total_css += css;
+  }
+  
+  return total_css.res_fails;
+}
+
+unsigned long long  mlbws_scheduler::get_L1C_total_cache_accesses(){
+   cache_sub_stats total_css;
+  cache_sub_stats css;
+
+  total_css.clear();
+  css.clear();
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; ++i) {
+    this->m_shader->m_gpu->m_cluster[i]->get_L1C_sub_stats(css);
+    total_css += css;
+  }
+  
+  return total_css.accesses;
+}
+
+unsigned long long  mlbws_scheduler::get_Total_core_cache_stats_breakdown(unsigned access_type, unsigned status){
+  cache_stats core_cache_stats;
+  for (unsigned i = 0; i < this->m_shader->m_config->n_simt_clusters; i++) {
+    this->m_shader->m_gpu->m_cluster[i]->get_cache_stats(core_cache_stats);
+  }
+  return core_cache_stats.get_stats_array()[access_type][status];
+}
+
+float  mlbws_scheduler::get_gpu_tot_ipc(){
+  unsigned long long total_cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
+  unsigned long long gpu_tot_sim_insn = this->get_gpu_tot_sim_insn();
+  
+  return (float) gpu_tot_sim_insn / total_cycles;
 }
 
 void mlbws_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
@@ -3438,6 +3567,7 @@ void mlbws_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
       exit(0);
     }
   }
+
 // End of MLBWS
 
 

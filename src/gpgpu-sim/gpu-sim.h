@@ -429,6 +429,7 @@ class gpgpu_sim_config : public power_config,
   unsigned int collect_stats_every_x_cycles;
 
   friend class gpgpu_sim;
+  friend class mlbws_scheduler;
 };
 
 struct occupancy_stats {
