@@ -329,7 +329,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_KAWS,
   CONCRETE_SCHEDULER_KARL,
   CONCRETE_SCHEDULER_MLBWS,
-  NUM_CONCRETE_SCHEDULERS
+    NUM_CONCRETE_SCHEDULERS
 };
 static op_type chosen_pipline = op_type::NO_OP;
 static bool is_local = false;
@@ -959,7 +959,7 @@ class mlbws_scheduler : public gto_scheduler,
   unsigned long long  get_L1I_total_cache_misses();
   double  get_L1C_total_cache_miss_rate();
   unsigned long long  get_L2_total_cache_pending_hits();
-  double  get_avg_mrq_latency();
+  unsigned long long  get_avg_mrq_latency();
   unsigned long long  get_warp_occupancy_distribution_w31();
 
   virtual ~mlbws_scheduler() {}
