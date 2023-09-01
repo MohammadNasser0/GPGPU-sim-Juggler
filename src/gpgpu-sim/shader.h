@@ -329,7 +329,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_KAWS,
   CONCRETE_SCHEDULER_KARL,
   CONCRETE_SCHEDULER_MLBWS,
-  NUM_CONCRETE_SCHEDULERS
+    NUM_CONCRETE_SCHEDULERS
 };
 static op_type chosen_pipline = op_type::NO_OP;
 static bool is_local = false;

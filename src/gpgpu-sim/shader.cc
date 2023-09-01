@@ -180,7 +180,7 @@ void shader_core_ctx::create_schedulers() {
       : sched_config.find("two_level_active") != std::string::npos
           ? CONCRETE_SCHEDULER_TWO_LEVEL_ACTIVE
       : sched_config.find("gto") != std::string::npos ? CONCRETE_SCHEDULER_GTO
-      : sched_config.find("old") != std::string::npos
+            : sched_config.find("old") != std::string::npos
           ? CONCRETE_SCHEDULER_OLDEST_FIRST
       : sched_config.find("warp_limiting") != std::string::npos
           ? CONCRETE_SCHEDULER_WARP_LIMITING
@@ -221,7 +221,7 @@ void shader_core_ctx::create_schedulers() {
             &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
             &m_pipeline_reg[ID_OC_MEM], i));
         break;
-      case CONCRETE_SCHEDULER_OLDEST_FIRST:
+            case CONCRETE_SCHEDULER_OLDEST_FIRST:
         schedulers.push_back(new oldest_scheduler(
             m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
             &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
