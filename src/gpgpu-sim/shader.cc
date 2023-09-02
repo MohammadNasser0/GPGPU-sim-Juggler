@@ -749,6 +749,12 @@ void shader_core_stats::print(FILE *fout) const {
   for (unsigned i = 0; i < m_config->gpgpu_num_sched_per_core; i++)
     fprintf(fout, "WS%d:%d\t", i, dual_issue_nums[i]);
   fprintf(fout, "\n");
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "shader_insn_count%d: %u \n", i, m_num_sim_insn[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "shader_cycles%d: %u \n", i, shader_cycles[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "shader_ipc%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
 
   m_outgoing_traffic_stats->print(fout);
   m_incoming_traffic_stats->print(fout);
