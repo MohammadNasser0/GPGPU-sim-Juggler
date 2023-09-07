@@ -1338,6 +1338,30 @@ void gpgpu_sim::gpu_print_stat() {
   shader_print_scheduler_stat(stdout, false);
 
   m_shader_stats->print(stdout);
+  int num_clusters = this->m_shader_config->n_simt_clusters;
+  int num_core_per_cluster = this->m_shader_config->n_simt_cores_per_cluster;
+  for (int i = 0; i< num_clusters; i++)
+  {
+    int num_schedulers = this->m_cluster[i]->m_core[0]->schedulers.size();
+    int count = 0;
+    for (int j = 0; j < num_schedulers; j++)
+    {
+      if (this->m_cluster[i]->m_core[0]->schedulers[j]->m_last_supervised_issued != this->m_cluster[i]->m_core[0]->schedulers[j]->m_supervised_warps.end())
+      {
+        unsigned int last_issued_warp_id = (*this->m_cluster[i]->m_core[0]->schedulers[j]->m_last_supervised_issued)->get_warp_id();
+        if (last_issued_warp_id < UINT32_MAX)
+          printf("\ncluster_id_%u_%u_last_issued_warp_id: %u",i, count, last_issued_warp_id + 1);
+        else
+          printf("\ncluster_id_%u_%u_last_issued_warp_id: 0", i, count);
+      }
+      else
+      {
+        printf("\ncluster_id_%u_%u_last_issued_warp_id: 0", i, count);
+      }
+      count++;
+    }
+  }
+  printf("\n");
 #ifdef GPGPUSIM_POWER_MODEL
   if (m_config.g_power_simulation_enabled) {
     m_gpgpusim_wrapper->print_power_kernel_stats(

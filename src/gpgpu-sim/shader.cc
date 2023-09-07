@@ -750,11 +750,11 @@ void shader_core_stats::print(FILE *fout) const {
     fprintf(fout, "WS%d:%d\t", i, dual_issue_nums[i]);
   fprintf(fout, "\n");
   for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "shader_insn_count%d: %u \n", i, m_num_sim_insn[i]);
+    fprintf(fout, "shader_insn_count_%d: %u \n", i, m_num_sim_insn[i]);
   for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "shader_cycles%d: %u \n", i, shader_cycles[i]);
+    fprintf(fout, "shader_cycles_%d: %u \n", i, shader_cycles[i]);
   for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "shader_ipc%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
+    fprintf(fout, "shader_ipc_%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
 
   m_outgoing_traffic_stats->print(fout);
   m_incoming_traffic_stats->print(fout);
@@ -3266,20 +3266,20 @@ void mlbws_scheduler::predict()
 
   
   std::stringstream js_str;
-  js_str << "{\"gpu_tot_ipc\":" << this->get_gpu_tot_ipc()
-           //<< "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL()
+  js_str //<< "{\"gpu_tot_ipc\":" << this->get_gpu_tot_ipc()
+           << "{\"Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL\":" << this->get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL()
            //<< ",\"gpu_total_sim_rate\":" << this->features[1]
            //<< ",\"gpu_tot_sim_cycle\":" << this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle
-           //<< ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL()
-           //<< ",\"gpu_stall_icnt2sh\":" << this->get_gpu_stall_icnt2sh()
-           ////<< ",\"distro_w31\":" << this->features[4]
-           //<< ",\"partiton_level_parallism_util_total\":" << this->get_partiton_level_parallism_util_total()
-           //<< ",\"L1I_total_cache_misses\":" << this->get_L1I_total_cache_misses()
-           //<< ",\"avg_mrq_latency\":" << this->get_avg_mrq_latency()
-           //<< ",\"L1C_total_cache_miss_rate\":" << this->get_L1C_total_cache_miss_rate()
-           //<< ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT()
-           //<< ",\"gpu_tot_sim_insn\":" << this->get_gpu_tot_sim_insn()
-           //<< ",\"L2_total_cache_pending_hits\":" << this->get_L2_total_cache_pending_hits()
+           << ",\"Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL\":" << this->get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL()
+           << ",\"gpu_stall_icnt2sh\":" << this->get_gpu_stall_icnt2sh()
+           //<< ",\"distro_w31\":" << this->features[4]
+           << ",\"partiton_level_parallism_util_total\":" << this->get_partiton_level_parallism_util_total()
+           << ",\"L1I_total_cache_misses\":" << this->get_L1I_total_cache_misses()
+           << ",\"avg_mrq_latency\":" << this->get_avg_mrq_latency()
+           << ",\"L1C_total_cache_miss_rate\":" << this->get_L1C_total_cache_miss_rate()
+           << ",\"Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT\":" << this->get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT()
+           << ",\"gpu_tot_sim_insn\":" << this->get_gpu_tot_sim_insn()
+           << ",\"L2_total_cache_pending_hits\":" << this->get_L2_total_cache_pending_hits()
            << ",\"app_name\": \"" << app_name << "\""
            << ",\"algo\":" << this->algo_id
            << ",\"shader\":" << this->m_shader->get_sid()
@@ -3309,7 +3309,7 @@ void mlbws_scheduler::predict()
   
   std::string  postData = js_str.str();
   // send request to the server
-  this->algo_id = sendPostRequest(postData, "172.17.0.2", 5502, timestamp);
+  this->algo_id = sendPostRequest(postData, "172.17.0.3", 5502, timestamp);
 }
 
 void mlbws_scheduler::update_features_values() {

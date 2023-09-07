@@ -439,6 +439,8 @@ class scheduler_unit {  // this can be copied freely, so can be used in std
   std::vector<register_set *> &m_spec_cores_out;
 
   int m_id;
+
+  friend class gpgpu_sim;
 };
 
 class lrr_scheduler : virtual public scheduler_unit {
@@ -515,8 +517,8 @@ class two_level_active_scheduler : virtual public scheduler_unit {
     unsigned inner_level_readin;
     unsigned outer_level_readin;
     int ret =
-        //sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
-        sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
+        sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
+        //sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
                &inner_level_readin, &outer_level_readin);
     assert(3 == ret);
     m_inner_level_prioritization =
@@ -2761,6 +2763,8 @@ class shader_core_ctx : public core_t {
   friend class karl_scheduler;
 
   friend class mlbws_scheduler;
+  
+  friend class gpgpu_sim;
 };
 
 class exec_shader_core_ctx : public shader_core_ctx {
@@ -2862,6 +2866,8 @@ class simt_core_cluster {
   friend class karl_scheduler;
 
   friend class mlbws_scheduler;
+
+  friend class gpgpu_sim;
 };
 
 class exec_simt_core_cluster : public simt_core_cluster {
