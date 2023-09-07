@@ -749,12 +749,39 @@ void shader_core_stats::print(FILE *fout) const {
   for (unsigned i = 0; i < m_config->gpgpu_num_sched_per_core; i++)
     fprintf(fout, "WS%d:%d\t", i, dual_issue_nums[i]);
   fprintf(fout, "\n");
-  for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "shader_insn_count_%d: %u \n", i, m_num_sim_insn[i]);
-  for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "shader_cycles_%d: %u \n", i, shader_cycles[i]);
-  for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "shader_ipc_%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
+
+  //for (unsigned i = 0; i < m_config->num_shader(); i++)
+  //  fprintf(fout, "shader_insn_count_%d: %u \n", i, m_num_sim_insn[i]);
+  //for (unsigned i = 0; i < m_config->num_shader(); i++)
+  //  fprintf(fout, "shader_cycles_%d: %u \n", i, shader_cycles[i]);
+  //for (unsigned i = 0; i < m_config->num_shader(); i++)
+  //  fprintf(fout, "shader_ipc_%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
+
+  // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
+  if (m_config->gpgpu_scheduler_string.find("gto") != std::string::npos)
+  {
+    int i = 0;
+    fprintf(fout, "SM_: %d \n", i);
+    fprintf(fout, "shader_insn_count: %u \n", m_num_sim_insn[i]);
+    fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
+    fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
+  }
+  else if (m_config->gpgpu_scheduler_string.find("lrr") != std::string::npos)
+  {
+    int i = 1;
+    fprintf(fout, "SM_: %d \n", i);
+    fprintf(fout, "shader_insn_count: %u \n", m_num_sim_insn[i]);
+    fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
+    fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
+  }
+  else if (m_config->gpgpu_scheduler_string.find("tl") != std::string::npos)
+  {
+    int i = 2;
+    fprintf(fout, "SM_: %d \n", i);
+    fprintf(fout, "shader_insn_count: %u \n", i, m_num_sim_insn[i]);
+    fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
+    fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
+  }
 
   m_outgoing_traffic_stats->print(fout);
   m_incoming_traffic_stats->print(fout);
