@@ -758,7 +758,8 @@ void shader_core_stats::print(FILE *fout) const {
   //  fprintf(fout, "shader_ipc_%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
 
   // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
-  if (m_config->gpgpu_scheduler_string.find("gto") != std::string::npos)
+  std::string sched_config = m_config->gpgpu_scheduler_string;
+  if (sched_config.find("gto") != std::string::npos)
   {
     int i = 0;
     fprintf(fout, "SM_: %d \n", i);
@@ -766,7 +767,7 @@ void shader_core_stats::print(FILE *fout) const {
     fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
     fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
   }
-  else if (m_config->gpgpu_scheduler_string.find("lrr") != std::string::npos)
+  else if (sched_config.find("lrr") != std::string::npos)
   {
     int i = 1;
     fprintf(fout, "SM_: %d \n", i);
@@ -774,7 +775,7 @@ void shader_core_stats::print(FILE *fout) const {
     fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
     fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
   }
-  else if (m_config->gpgpu_scheduler_string.find("tl") != std::string::npos)
+  else if (sched_config.find("tl") != std::string::npos)
   {
     int i = 2;
     fprintf(fout, "SM_: %d \n", i);
