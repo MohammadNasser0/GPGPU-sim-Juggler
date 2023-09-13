@@ -3619,32 +3619,33 @@ void mlbws_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
 void max_scheduler::order_warps() {
   // Get the features
   unsigned long long cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
-    if ( cycles > 0 && (cycles % this->sm_execution_cycle_number) == 0 && this->enable_multi_schedulars /*&& this->first_split*/)
+
+  if (cycles > 0 && (cycles % this->sm_execution_cycle_number) == 0)
   {
     std::cout<< "SPLIT_EXEC: ";
-    if (this->get_sid() == 0)
+    if (this->get_sid() == (this->switch_count_limit + this->split_exec_count +  this->split_exec_min_count + 0) % this->switch_count_limit)
     {  
-      std::cout<< "SM_GTO" << std::endl;
+      std::cout<< "SM_GTO_"<<this->get_sid() << std::endl;
       gto_scheduler::order_warps();
       this->algo_id = '0';
     }
-    else if (this->get_sid() == 1)
+    else if (this->get_sid() == (this->switch_count_limit + this->split_exec_count +  this->split_exec_min_count + 1) % this->switch_count_limit)
     {  
-      std::cout<< "SM_LRR" << std::endl;
+      std::cout<< "SM_LRR_"<<this->get_sid() << std::endl;
       lrr_scheduler::order_warps();
       this->algo_id = '1';
     }
-    else if (this->get_sid() == 2)
+    else if (this->get_sid() == (this->switch_count_limit + this->split_exec_count +  this->split_exec_min_count + 2) % this->switch_count_limit)
     {
-      std::cout<< "SM_TL" << std::endl;
+      std::cout<< "SM_TL_"<<this->get_sid() << std::endl;
       two_level_active_scheduler::order_warps();
       this->algo_id = '2';
     }
     else
     {
       std::cout<< "Other_EXEC: ";
-      this->algo_id = this->chosen_algo;
-      switch (this->chosen_algo)
+      //this->algo_id = this->chosen_algo;
+      switch (this->algo_id)
       {
       case '0':
         std::cout<< "GTO" << std::endl;
@@ -3662,53 +3663,170 @@ void max_scheduler::order_warps() {
         break;
       }
     }
-    //this->first_split = false;
-    this->enable_multi_schedulars = false;
+    this->split_exec_min_count++;
   }
-  else if ( cycles > 0 && (cycles % this->prediction_cycle_number) == 0 && !this->enable_multi_schedulars)
+  else if (cycles > 0 && (cycles % this->sm_execution_cycle_number1) == 0)
   {
-    std::cout<< "USE_MAX_ALGO: ";
-    float gto_ipc = this->get_gpu_sm_ipc(0);
-    float lrr_ipc = this->get_gpu_sm_ipc(1);
-    float tl_ipc = this->get_gpu_sm_ipc(2);
+    std::cout<< "SPLIT_EXEC: ";
+    float gto_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 0);
+    float lrr_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 1);
+    float tl_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 2);
 
-    if (gto_ipc >= lrr_ipc && gto_ipc >= tl_ipc)
-    {
-      std::cout<< "0" << std::endl;
+    this->sm_ipc_hist[0] += gto_ipc;
+    this->sm_ipc_hist[1] += lrr_ipc;
+    this->sm_ipc_hist[2] += tl_ipc;
+    if (this->get_sid() == (this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 0) % this->switch_count_limit)
+    {  
+      std::cout<< "SM_GTO_"<<this->get_sid() << std::endl;
       gto_scheduler::order_warps();
-      this->switch_count[0]++;
+      this->algo_id = '0';
     }
-    else if (lrr_ipc > gto_ipc && lrr_ipc >= tl_ipc)
-    {
-      std::cout<< "1" << std::endl;
+    else if (this->get_sid() == (this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 1) % this->switch_count_limit)
+    {  
+      std::cout<< "SM_LRR_"<<this->get_sid() << std::endl;
       lrr_scheduler::order_warps();
-      this->switch_count[1]++;
+      this->algo_id = '1';
     }
-    else if (tl_ipc > gto_ipc && tl_ipc > lrr_ipc)
+    else if (this->get_sid() == (this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 2) % this->switch_count_limit)
     {
-      std::cout<< "2" << std::endl;
+      std::cout<< "SM_TL_"<<this->get_sid() << std::endl;
       two_level_active_scheduler::order_warps();
-      this->switch_count[2]++;
+      this->algo_id = '2';
     }
-
-    for (int i = 0; i< this->switch_count.size(); i++)
+    else
     {
-      if (this->switch_count[i] >= this->switch_count_limit)
+      std::cout<< "Other_EXEC: ";
+      //this->algo_id = this->chosen_algo;
+      switch (this->algo_id)
       {
-        this->switch_count = std::vector<int>(3, 0);
-        this->algo_id = std::to_string(static_cast<long long>(i))[0];
-        //this->algo_id = std::to_string(static_cast<long long>(i))[0];
-        //this->algo_id = this->chosen_algo;
+      case '0':
+        std::cout<< "GTO" << std::endl;
+        gto_scheduler::order_warps();
+        break;
+      case '1':
+        std::cout<< "LRR" << std::endl;
+        lrr_scheduler::order_warps();
+        break;
+      case '2':
+        std::cout<< "TL" << std::endl;
+        two_level_active_scheduler::order_warps();
+        break;
+      default:
         break;
       }
     }
-    this->enable_multi_schedulars = true;
+    this->split_exec_min_count++;
+  }
+  else if (cycles > 0 && (cycles % this->sm_execution_cycle_number2) == 0)
+  {
+    std::cout<< "SPLIT_EXEC: ";
+    float gto_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 0);
+    float lrr_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 1);
+    float tl_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 2);
+
+    this->sm_ipc_hist[0] += gto_ipc;
+    this->sm_ipc_hist[1] += lrr_ipc;
+    this->sm_ipc_hist[2] += tl_ipc;
+    if (this->get_sid() == (this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 0) % this->switch_count_limit)
+    {  
+      std::cout<< "SM_GTO_"<<this->get_sid() << std::endl;
+      gto_scheduler::order_warps();
+      this->algo_id = '0';
+    }
+    else if (this->get_sid() == (this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 1) % this->switch_count_limit)
+    {  
+      std::cout<< "SM_LRR_"<<this->get_sid() << std::endl;
+      lrr_scheduler::order_warps();
+      this->algo_id = '1';
+    }
+    else if (this->get_sid() == (this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 2) % this->switch_count_limit)
+    {
+      std::cout<< "SM_TL_"<<this->get_sid() << std::endl;
+      two_level_active_scheduler::order_warps();
+      this->algo_id = '2';
+    }
+    else
+    {
+      std::cout<< "Other_EXEC: ";
+      //this->algo_id = this->chosen_algo;
+      switch (this->algo_id)
+      {
+      case '0':
+        std::cout<< "GTO" << std::endl;
+        gto_scheduler::order_warps();
+        break;
+      case '1':
+        std::cout<< "LRR" << std::endl;
+        lrr_scheduler::order_warps();
+        break;
+      case '2':
+        std::cout<< "TL" << std::endl;
+        two_level_active_scheduler::order_warps();
+        break;
+      default:
+        break;
+      }
+    }
+    this->split_exec_min_count = 0;
+  }
+  else if (cycles > 0 && (cycles % this->prediction_cycle_number) == 0)
+  {
+    this->split_exec_count++;
+    std::cout<< "USE_MAX_ALGO: ";
+    float gto_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 0);
+    float lrr_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 1);
+    float tl_ipc = this->get_gpu_sm_ipc(this->switch_count_limit + this->split_exec_count + this->split_exec_min_count + 2);
+
+    this->sm_ipc_hist[0] += gto_ipc;
+    this->sm_ipc_hist[1] += lrr_ipc;
+    this->sm_ipc_hist[2] += tl_ipc;
+
+    if (this->split_exec_count >= this->switch_count_limit)
+    {
+      this->sm_ipc_hist[0] /= this->avarage_val;
+      this->sm_ipc_hist[1] /= this->avarage_val;
+      this->sm_ipc_hist[2] /= this->avarage_val;
+      if (this->sm_ipc_hist[0] >= this->sm_ipc_hist[1] && this->sm_ipc_hist[0] >= this->sm_ipc_hist[2] && 
+          (this->sm_ipc_hist[0] - std::max(this->sm_ipc_hist[1], this->sm_ipc_hist[2])) >= this->gto_ipc_diff)
+      {
+        this->algo_id = '0';
+      }
+      else if (this->sm_ipc_hist[1] > this->sm_ipc_hist[0] && this->sm_ipc_hist[1] >= this->sm_ipc_hist[2] && 
+                (this->sm_ipc_hist[1] - std::max(this->sm_ipc_hist[0], this->sm_ipc_hist[2])) >= this->lrr_ipc_diff)
+      {
+        this->algo_id = '1';
+      }
+      else if (this->sm_ipc_hist[2] > this->sm_ipc_hist[0] && this->sm_ipc_hist[2] > this->sm_ipc_hist[1] && 
+                (this->sm_ipc_hist[2] - std::max(this->sm_ipc_hist[0], this->sm_ipc_hist[1])) >= this->tl_ipc_diff)
+      {
+        this->algo_id = '2';
+      }
+      this->split_exec_count = 0;
+      this->sm_ipc_hist = std::vector<float>(3, 0);
+    }
+    switch (this->algo_id)
+    {
+    case '0':
+      std::cout<< "GTO" << std::endl;
+      gto_scheduler::order_warps();
+      break;
+    case '1':
+      std::cout<< "LRR" << std::endl;
+      lrr_scheduler::order_warps();
+      break;
+    case '2':
+      std::cout<< "TL" << std::endl;
+      two_level_active_scheduler::order_warps();
+      break;
+    default:
+      break;
+    }
   }
   else
   {
     std::cout<<"use_chosen: " << this->algo_id << std::endl;
-    this->algo_id = this->chosen_algo;
-    switch (this->chosen_algo)
+    //this->algo_id = this->chosen_algo;
+    switch (this->algo_id)
     {
     case '0':
       gto_scheduler::order_warps();
@@ -3723,6 +3841,7 @@ void max_scheduler::order_warps() {
       break;
     }
   }
+  
 }
 
 void max_scheduler::predict()

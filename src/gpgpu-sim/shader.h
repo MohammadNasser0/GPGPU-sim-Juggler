@@ -1057,14 +1057,22 @@ class max_scheduler : public gto_scheduler,
   int num_of_features;
   int prediction_cycle_number;
   int sm_execution_cycle_number;
+  int sm_execution_cycle_number1;
+  int sm_execution_cycle_number2;
   std::vector<double> features;
   char algo_id;
   char chosen_algo;
   bool enable_multi_schedulars;
   bool first_split;
   std::vector<int>  switch_count;
+  std::vector<float>  sm_ipc_hist;
   int switch_count_limit;
-
+  int split_exec_count;
+  int split_exec_min_count;
+  float avarage_val;
+  float gto_ipc_diff;
+  float lrr_ipc_diff;
+  float tl_ipc_diff;
   max_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                              Scoreboard *scoreboard, simt_stack **simt,
                              std::vector<shd_warp_t *> *warp,
@@ -1089,15 +1097,24 @@ class max_scheduler : public gto_scheduler,
 
     // Do prediction every X cycle
     //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
-    this->sm_execution_cycle_number = 500;
-    this->prediction_cycle_number = 520;
+    this->sm_execution_cycle_number = 2000;
+    this->sm_execution_cycle_number1 = 2100;
+    this->sm_execution_cycle_number2 = 2200;
+    this->prediction_cycle_number = 2300;
     this->features = std::vector<double>(this->num_of_features, 0);
     this->algo_id = '0'; // GTO
     this->chosen_algo = '0';
     this->enable_multi_schedulars = true;
     this->first_split = true;
     this->switch_count = std::vector<int>(3, 0);
-    this->switch_count_limit = 4;
+    this->sm_ipc_hist = std::vector<float>(3, 0);
+    this->switch_count_limit = 3;
+    this->split_exec_count = 0;
+    this->split_exec_min_count = 0;
+    this->avarage_val = 3.0;
+    this->gto_ipc_diff = 0.0;
+    this->lrr_ipc_diff = 0.0;
+    this->tl_ipc_diff = 0.0;
   }
 
   // This method connects to python using sockets and get the prediction
