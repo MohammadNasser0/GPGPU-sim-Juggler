@@ -3621,7 +3621,7 @@ void max_scheduler::order_warps() {
   unsigned long long cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
     if ( cycles > 0 && (cycles % this->sm_execution_cycle_number) == 0 && this->enable_multi_schedulars /*&& this->first_split*/)
   {
-    std::cout<< "SPLIT_EXEC: " << std::endl;
+    std::cout<< "SPLIT_EXEC: ";
     if (this->get_sid() == 0)
     {  
       std::cout<< "SM_GTO" << std::endl;
@@ -3642,16 +3642,20 @@ void max_scheduler::order_warps() {
     }
     else
     {
+      std::cout<< "Other_EXEC: ";
       this->algo_id = this->chosen_algo;
       switch (this->chosen_algo)
       {
       case '0':
+        std::cout<< "GTO" << std::endl;
         gto_scheduler::order_warps();
         break;
       case '1':
+        std::cout<< "LRR" << std::endl;
         lrr_scheduler::order_warps();
         break;
       case '2':
+        std::cout<< "TL" << std::endl;
         two_level_active_scheduler::order_warps();
         break;
       default:
@@ -3692,8 +3696,9 @@ void max_scheduler::order_warps() {
       if (this->switch_count[i] >= this->switch_count_limit)
       {
         this->switch_count = std::vector<int>(3, 0);
-        this->chosen_algo = std::to_string(static_cast<long long>(i))[0];
-        this->algo_id = this->chosen_algo;
+        this->algo_id = std::to_string(static_cast<long long>(i))[0];
+        //this->algo_id = std::to_string(static_cast<long long>(i))[0];
+        //this->algo_id = this->chosen_algo;
         break;
       }
     }
