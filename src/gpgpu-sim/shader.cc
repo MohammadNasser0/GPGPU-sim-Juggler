@@ -194,6 +194,8 @@ void shader_core_ctx::create_schedulers() {
           ? CONCRETE_SCHEDULER_MLBWS
       : sched_config.find("max") != std::string::npos
           ? CONCRETE_SCHEDULER_MAX
+      : sched_config.find("bit") != std::string::npos
+          ? CONCRETE_SCHEDULER_BIT
           : NUM_CONCRETE_SCHEDULERS;
   assert(scheduler != NUM_CONCRETE_SCHEDULERS);
 
@@ -273,6 +275,14 @@ void shader_core_ctx::create_schedulers() {
         break;
       case CONCRETE_SCHEDULER_MAX:
         schedulers.push_back(new max_scheduler(
+            m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
+            &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
+            &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
+            &m_pipeline_reg[ID_OC_TENSOR_CORE], m_specilized_dispatch_reg,
+            &m_pipeline_reg[ID_OC_MEM], i, m_config->gpgpu_scheduler_string));
+        break;
+      case CONCRETE_SCHEDULER_BIT:
+        schedulers.push_back(new bit_scheduler(
             m_stats, this, m_scoreboard, m_simt_stack, &m_warp,
             &m_pipeline_reg[ID_OC_SP], &m_pipeline_reg[ID_OC_DP],
             &m_pipeline_reg[ID_OC_SFU], &m_pipeline_reg[ID_OC_INT],
@@ -521,6 +531,9 @@ shader_core_ctx::shader_core_ctx(class gpgpu_sim *gpu,
   m_occupied_shmem = 0;
   m_occupied_regs = 0;
   m_occupied_ctas = 0;
+
+  sm_algo = (unsigned *)calloc(config->num_shader(), sizeof(unsigned));
+
   m_occupied_hwtid.reset();
   m_occupied_cta_to_hwtid.clear();
 }
@@ -767,6 +780,12 @@ void shader_core_stats::print(FILE *fout) const {
   //for (unsigned i = 0; i < m_config->num_shader(); i++)
   //  fprintf(fout, "shader_ipc_%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
 
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "num_switches_warp_%d: %u \n", i, m_num_switches[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "num_switches_warp_%d_to_gto: %u \n", i, m_num_switches_to_gto[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "num_switches_warp_%d_to_lrr: %u \n", i, m_num_switches_to_lrr[i]);
   // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
   std::string sched_config = m_config->gpgpu_scheduler_string;
   if (sched_config.find("gto") != std::string::npos)
@@ -3913,6 +3932,130 @@ void max_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
 
 // End of max
 
+
+// MAX
+void bit_scheduler::order_warps() {
+  // Get the features
+  unsigned long long cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
+
+  unsigned long long new_stalls = this->get_stalls();
+  float new_ipc = this->get_gpu_tot_ipc();
+
+  if (cycles > this->first_non_stall_cycle)
+  {
+    if (this->algo_id == '0')
+    {
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))// && new_ipc < this->prev_ipc)
+      {
+        if (++this->bits >= this->gto_to_lrr_bound)
+        {
+          this->algo_id = '1';
+          this->m_stats->m_num_switches[this->get_sid()]++;
+          this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
+        }
+	// This line is added
+	//new_stalls += this->tolerate_n_stalls_on_gto;
+      }
+      else
+      {
+        if (this->bits > 0)
+        {
+          this->bits--;
+        }
+      }
+    }
+    else if (this->algo_id == '1')
+    {
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
+      {
+        if (--this->bits <= this->lrr_to_gto_bound)
+        {
+          this->algo_id = '0';
+          this->m_stats->m_num_switches[this->get_sid()]++;
+          this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
+        }
+	//This line is added
+	//new_stalls += this->tolerate_n_stalls_on_lrr;
+      }
+      else
+      {
+        if (this->bits < this->max_bits)
+        {
+          this->bits++;
+        }
+      }
+    }
+
+    std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
+    //this->algo_id = this->chosen_algo;
+    switch (this->algo_id)
+    {
+    case '0':
+      std::cout<< "GTO" << std::endl;
+      gto_scheduler::order_warps();
+      break;
+    case '1':
+      std::cout<< "LRR" << std::endl;
+      lrr_scheduler::order_warps();
+      break;
+    case '2':
+      std::cout<< "TL" << std::endl;
+      two_level_active_scheduler::order_warps();
+      break;
+    default:
+      break;
+    }
+  }
+  else
+  {
+    gto_scheduler::order_warps();
+  }
+  this->prev_stalls = new_stalls;
+  this->prev_ipc = new_ipc;
+  
+}
+
+unsigned long long bit_scheduler::get_stalls(){
+  // 31 + 2 used instead of 31 because the number is printed after reducing it by 2
+  return this->m_stats->shader_cycle_distro[2];
+}
+
+unsigned long long  bit_scheduler::get_gpu_tot_sim_insn(){
+  unsigned long long gpu_tot_sim_insn = this->m_shader->m_gpu->gpu_tot_sim_insn;
+  unsigned long long gpu_sim_insn = this->m_shader->m_gpu->gpu_sim_insn;
+  return gpu_tot_sim_insn + gpu_sim_insn;
+}
+
+float  bit_scheduler::get_gpu_tot_ipc(){
+  unsigned long long total_cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
+  unsigned long long gpu_tot_sim_insn = this->get_gpu_tot_sim_insn();
+  
+  return (float) gpu_tot_sim_insn / total_cycles;
+}
+
+void bit_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
+    const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
+      
+    if (this->algo_id == '0')
+    {
+      gto_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    }
+    else if (this->algo_id == '1')
+    {
+      lrr_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    }
+    else if (this->algo_id == '2')
+    {
+      two_level_active_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+
+// End of but
 
 void shader_core_ctx::read_operands() {}
 

@@ -431,6 +431,7 @@ class gpgpu_sim_config : public power_config,
   friend class gpgpu_sim;
   friend class mlbws_scheduler;
   friend class max_scheduler;
+  friend class bit_scheduler;
 };
 
 struct occupancy_stats {
@@ -703,6 +704,8 @@ class gpgpu_sim : public gpgpu_t {
   friend class mlbws_scheduler;
   
   friend class max_scheduler;
+  
+  friend class bit_scheduler;
 };
 
 class exec_gpgpu_sim : public gpgpu_sim {

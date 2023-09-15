@@ -329,6 +329,7 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_KAWS,
   CONCRETE_SCHEDULER_KARL,
   CONCRETE_SCHEDULER_MLBWS,
+  CONCRETE_SCHEDULER_BIT,
   CONCRETE_SCHEDULER_MAX,
     NUM_CONCRETE_SCHEDULERS
 };
@@ -520,7 +521,8 @@ class two_level_active_scheduler : virtual public scheduler_unit {
     int ret =
         //sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
         //sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
-        sscanf(config_str, "max:%d:%d:%d", &m_max_active_warps,
+        sscanf(config_str, "bit:%d:%d:%d", &m_max_active_warps,
+        //sscanf(config_str, "max:%d:%d:%d", &m_max_active_warps,
                &inner_level_readin, &outer_level_readin);
     assert(3 == ret);
     m_inner_level_prioritization =
@@ -1197,6 +1199,131 @@ class max_scheduler : public gto_scheduler,
   }
 };
 // End of max
+
+
+// bit Scheduler
+class bit_scheduler : public gto_scheduler, 
+                      public lrr_scheduler, 
+                      public two_level_active_scheduler {
+ public:
+  int bits;
+  int gto_to_lrr_bound;
+  int lrr_to_gto_bound;
+  int tolerate_n_stalls_on_gto;
+  int tolerate_n_stalls_on_lrr;
+  int max_bits;
+  char algo_id;
+  int first_non_stall_cycle;
+  unsigned long long prev_stalls;
+  float prev_ipc;
+
+  bit_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                             Scoreboard *scoreboard, simt_stack **simt,
+                             std::vector<shd_warp_t *> *warp,
+                             register_set *sp_out, register_set *dp_out,
+                             register_set *sfu_out, register_set *int_out,
+                             register_set *tensor_core_out,
+                             std::vector<register_set *> &spec_cores_out,
+                             register_set *mem_out, int id, char *config_str)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        gto_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        lrr_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        two_level_active_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id, config_str) {
+
+    // Do prediction every X cycle
+    //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
+    this->algo_id = '0'; // GTO
+    this->bits = 0;
+    this->max_bits = 3;
+    this->first_non_stall_cycle = 0;
+    this->prev_stalls = 0;
+    this->prev_ipc = 0;
+    this->gto_to_lrr_bound = (this->max_bits / 2) + 1;
+    this->lrr_to_gto_bound = (this->max_bits / 2);
+    this->tolerate_n_stalls_on_gto = 11; //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
+    this->tolerate_n_stalls_on_lrr = 6;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
+  }
+
+  unsigned long long get_stalls();
+  unsigned long long  get_gpu_tot_sim_insn();
+  float  get_gpu_tot_ipc();
+  virtual ~bit_scheduler() {}
+  virtual void order_warps();
+  virtual void add_supervised_warp_id(int i) {
+    if (this->algo_id == '0')
+    {
+      gto_scheduler::add_supervised_warp_id(i);
+    }
+    else if (this->algo_id == '1')
+    {
+      lrr_scheduler::add_supervised_warp_id(i);
+    }
+    else if(this->algo_id == '2')
+    {
+      two_level_active_scheduler::add_supervised_warp_id(i);
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+  virtual void done_adding_supervised_warps() {
+    if (this->algo_id == '0')
+    {
+      gto_scheduler::done_adding_supervised_warps();
+    }
+    else if (this->algo_id == '1')
+    {
+      lrr_scheduler::done_adding_supervised_warps();
+    }
+    else if(this->algo_id == '2')
+    {
+      two_level_active_scheduler::done_adding_supervised_warps();
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+  protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+
+  private:
+  std::string  get_app_name(){
+    char self_exe_path[1025];
+    std::stringstream exec_link;
+    exec_link << "/proc/self/exe";
+
+    ssize_t path_length = readlink(exec_link.str().c_str(), self_exe_path, 1024);
+    assert(path_length != -1);
+    self_exe_path[path_length] = '\0';
+
+    std::string bin_name = self_exe_path;
+
+    char *buf = strdup(bin_name.c_str());
+    char *token = strtok(buf, "/");
+    char *app_name;
+    while (token != NULL) {
+      app_name = token;
+      token = strtok(NULL, "/");
+    }
+    app_name = strtok(app_name, ".");
+    return app_name;
+  }
+};
+// End of bit
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
@@ -2328,6 +2455,9 @@ struct shader_core_stats_pod {
   unsigned *gpgpu_n_shmem_bank_access;
   long *n_simt_to_mem;  // Interconnect power stats
   long *n_mem_to_simt;
+  unsigned long long  *m_num_switches;   
+  unsigned long long  *m_num_switches_to_gto;   
+  unsigned long long  *m_num_switches_to_lrr;   
 };
 
 class shader_core_stats : public shader_core_stats_pod {
@@ -2434,6 +2564,9 @@ class shader_core_stats : public shader_core_stats_pod {
 
     m_shader_dynamic_warp_issue_distro.resize(config->num_shader());
     m_shader_warp_slot_issue_distro.resize(config->num_shader());
+    m_num_switches = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
+    m_num_switches_to_gto = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
+    m_num_switches_to_lrr = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
   }
 
   ~shader_core_stats() {
@@ -2444,6 +2577,9 @@ class shader_core_stats : public shader_core_stats_pod {
     free(m_n_diverge);
     free(shader_cycle_distro);
     free(last_shader_cycle_distro);
+    free(m_num_switches);
+    free(m_num_switches_to_gto);
+    free(m_num_switches_to_lrr);
   }
 
   void new_grid() {}
@@ -2490,6 +2626,8 @@ class shader_core_stats : public shader_core_stats_pod {
   friend class mlbws_scheduler;
   
   friend class max_scheduler;
+
+  friend class bit_scheduler;
 };
 
 class memory_config;
@@ -2895,6 +3033,9 @@ class shader_core_ctx : public core_t {
   // is that the dynamic_warp_id is a running number unique to every warp
   // run on this shader, where the warp_id is the static warp slot.
   unsigned m_dynamic_warp_id;
+  
+  unsigned *sm_algo;
+
 
   // Jin: concurrent kernels on a sm
  public:
@@ -2918,6 +3059,8 @@ class shader_core_ctx : public core_t {
   friend class mlbws_scheduler;
   
   friend class max_scheduler;
+
+  friend class bit_scheduler;
   
   friend class gpgpu_sim;
 };
@@ -3023,6 +3166,8 @@ class simt_core_cluster {
   friend class mlbws_scheduler;
   
   friend class max_scheduler;
+
+  friend class bit_scheduler;
 
   friend class gpgpu_sim;
 };
