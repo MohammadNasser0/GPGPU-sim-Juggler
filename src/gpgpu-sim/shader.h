@@ -1078,12 +1078,13 @@ class max_scheduler : public gto_scheduler,
   int sm_execution_cycle_number1;
   int sm_execution_cycle_number2;
   std::vector<double> features;
-  char algo_id;
-  char chosen_algo;
+  unsigned algo_id;
+  unsigned chosen_algo;
   bool enable_multi_schedulars;
   bool first_split;
   std::vector<int>  switch_count;
   std::vector<float>  sm_ipc_hist;
+  std::vector<float>  sm_old_ipc;
   int switch_count_limit;
   int split_exec_count;
   int split_exec_min_count;
@@ -1120,12 +1121,13 @@ class max_scheduler : public gto_scheduler,
     this->sm_execution_cycle_number2 = 2200;
     this->prediction_cycle_number = 2300;
     this->features = std::vector<double>(this->num_of_features, 0);
-    this->algo_id = '0'; // GTO
-    this->chosen_algo = '0';
+    this->algo_id = 0; // GTO
+    this->chosen_algo = 0;
     this->enable_multi_schedulars = true;
     this->first_split = true;
     this->switch_count = std::vector<int>(3, 0);
     this->sm_ipc_hist = std::vector<float>(3, 0);
+    this->sm_old_ipc = std::vector<float>(3, 0);
     this->switch_count_limit = 3;
     this->split_exec_count = 0;
     this->split_exec_min_count = 0;
@@ -1149,15 +1151,15 @@ class max_scheduler : public gto_scheduler,
   virtual ~max_scheduler() {}
   virtual void order_warps();
   virtual void add_supervised_warp_id(int i) {
-    if (this->algo_id == '0')
+    if (this->algo_id == 0)
     {
       gto_scheduler::add_supervised_warp_id(i);
     }
-    else if (this->algo_id == '1')
+    else if (this->algo_id == 1)
     {
       lrr_scheduler::add_supervised_warp_id(i);
     }
-    else if(this->algo_id == '2')
+    else if(this->algo_id == 2)
     {
       two_level_active_scheduler::add_supervised_warp_id(i);
     }
@@ -1168,15 +1170,15 @@ class max_scheduler : public gto_scheduler,
     }
   }
   virtual void done_adding_supervised_warps() {
-    if (this->algo_id == '0')
+    if (this->algo_id == 0)
     {
       gto_scheduler::done_adding_supervised_warps();
     }
-    else if (this->algo_id == '1')
+    else if (this->algo_id == 1)
     {
       lrr_scheduler::done_adding_supervised_warps();
     }
-    else if(this->algo_id == '2')
+    else if(this->algo_id == 2)
     {
       two_level_active_scheduler::done_adding_supervised_warps();
     }
