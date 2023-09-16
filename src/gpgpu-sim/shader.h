@@ -518,12 +518,28 @@ class two_level_active_scheduler : virtual public scheduler_unit {
         m_pending_warps() {
     unsigned inner_level_readin;
     unsigned outer_level_readin;
-    int ret =
-        //sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
-        //sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
-        sscanf(config_str, "bit:%d:%d:%d", &m_max_active_warps,
-        //sscanf(config_str, "max:%d:%d:%d", &m_max_active_warps,
+    int ret;
+    std::string sched_str = config_str;
+    if (sched_str.find("two_level_active") != std::string::npos)
+      ret =
+        sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
                &inner_level_readin, &outer_level_readin);
+
+    else if (sched_str.find("mlbws") != std::string::npos)
+      ret =
+        sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
+                &inner_level_readin, &outer_level_readin);
+
+    else if (sched_str.find("bit") != std::string::npos)
+      ret =
+        sscanf(config_str, "bit:%d:%d:%d", &m_max_active_warps,
+                &inner_level_readin, &outer_level_readin);
+
+    else if (sched_str.find("max") != std::string::npos)
+      ret =
+        sscanf(config_str, "max:%d:%d:%d", &m_max_active_warps,
+              &inner_level_readin, &outer_level_readin);
+
     assert(3 == ret);
     m_inner_level_prioritization =
         (scheduler_prioritization_type)inner_level_readin;
@@ -1212,7 +1228,7 @@ class bit_scheduler : public gto_scheduler,
   int tolerate_n_stalls_on_gto;
   int tolerate_n_stalls_on_lrr;
   int max_bits;
-  char algo_id;
+  unsigned algo_id;
   int first_non_stall_cycle;
   unsigned long long prev_stalls;
   float prev_ipc;
@@ -1240,7 +1256,7 @@ class bit_scheduler : public gto_scheduler,
 
     // Do prediction every X cycle
     //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
-    this->algo_id = '0'; // GTO
+    this->algo_id = 0; // GTO
     this->bits = 0;
     this->max_bits = 3;
     this->first_non_stall_cycle = 0;
@@ -1248,8 +1264,8 @@ class bit_scheduler : public gto_scheduler,
     this->prev_ipc = 0;
     this->gto_to_lrr_bound = (this->max_bits / 2) + 1;
     this->lrr_to_gto_bound = (this->max_bits / 2);
-    this->tolerate_n_stalls_on_gto = 11; //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
-    this->tolerate_n_stalls_on_lrr = 6;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
+    this->tolerate_n_stalls_on_gto = 8;  //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
+    this->tolerate_n_stalls_on_lrr = 5;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
   }
 
   unsigned long long get_stalls();
@@ -1258,15 +1274,16 @@ class bit_scheduler : public gto_scheduler,
   virtual ~bit_scheduler() {}
   virtual void order_warps();
   virtual void add_supervised_warp_id(int i) {
-    if (this->algo_id == '0')
+    //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
+    if (this->algo_id == 0)
     {
       gto_scheduler::add_supervised_warp_id(i);
     }
-    else if (this->algo_id == '1')
+    else if (this->algo_id == 1)
     {
       lrr_scheduler::add_supervised_warp_id(i);
     }
-    else if(this->algo_id == '2')
+    else if(this->algo_id == 2)
     {
       two_level_active_scheduler::add_supervised_warp_id(i);
     }
@@ -1277,15 +1294,16 @@ class bit_scheduler : public gto_scheduler,
     }
   }
   virtual void done_adding_supervised_warps() {
-    if (this->algo_id == '0')
+    //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
+    if (this->algo_id == 0)
     {
       gto_scheduler::done_adding_supervised_warps();
     }
-    else if (this->algo_id == '1')
+    else if (this->algo_id == 1)
     {
       lrr_scheduler::done_adding_supervised_warps();
     }
-    else if(this->algo_id == '2')
+    else if(this->algo_id == 2)
     {
       two_level_active_scheduler::done_adding_supervised_warps();
     }

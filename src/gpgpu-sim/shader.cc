@@ -3940,16 +3940,18 @@ void bit_scheduler::order_warps() {
 
   unsigned long long new_stalls = this->get_stalls();
   float new_ipc = this->get_gpu_tot_ipc();
-
+  //this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**
+  this->algo_id = this->m_shader->sm_algo[0];
   if (cycles > this->first_non_stall_cycle)
   {
-    if (this->algo_id == '0')
+    if (this->algo_id == 0)
     {
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))// && new_ipc < this->prev_ipc)
       {
         if (++this->bits >= this->gto_to_lrr_bound)
         {
-          this->algo_id = '1';
+          //this->m_shader->sm_algo[this->get_sid()] = 1; //** on SM level with out it will be on schedular level
+          this->m_shader->sm_algo[0] = 1;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
         }
@@ -3964,13 +3966,14 @@ void bit_scheduler::order_warps() {
         }
       }
     }
-    else if (this->algo_id == '1')
+    else if (this->algo_id == 1)
     {
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
       {
         if (--this->bits <= this->lrr_to_gto_bound)
         {
-          this->algo_id = '0';
+          // this->m_shader->sm_algo[this->get_sid()] = 0; //**
+          this->m_shader->sm_algo[0] = 0;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
         }
@@ -3988,17 +3991,19 @@ void bit_scheduler::order_warps() {
 
     std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
     //this->algo_id = this->chosen_algo;
+    // this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**
+    this->algo_id = this->m_shader->sm_algo[0];
     switch (this->algo_id)
     {
-    case '0':
+    case 0:
       std::cout<< "GTO" << std::endl;
       gto_scheduler::order_warps();
       break;
-    case '1':
+    case 1:
       std::cout<< "LRR" << std::endl;
       lrr_scheduler::order_warps();
       break;
-    case '2':
+    case 2:
       std::cout<< "TL" << std::endl;
       two_level_active_scheduler::order_warps();
       break;
@@ -4035,16 +4040,17 @@ float  bit_scheduler::get_gpu_tot_ipc(){
 
 void bit_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
-      
-    if (this->algo_id == '0')
+    //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
+    this->algo_id = this->m_shader->sm_algo[0];
+    if (this->algo_id == 0)
     {
       gto_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     }
-    else if (this->algo_id == '1')
+    else if (this->algo_id == 1)
     {
       lrr_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     }
-    else if (this->algo_id == '2')
+    else if (this->algo_id == 2)
     {
       two_level_active_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     }
