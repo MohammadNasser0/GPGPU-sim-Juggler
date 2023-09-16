@@ -3941,7 +3941,7 @@ void bit_scheduler::order_warps() {
   unsigned long long new_stalls = this->get_stalls();
   float new_ipc = this->get_gpu_tot_ipc();
   //this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**
-  this->algo_id = this->m_shader->sm_algo[0];
+  //this->algo_id = this->m_shader->sm_algo[0];
   if (cycles > this->first_non_stall_cycle)
   {
     if (this->algo_id == 0)
@@ -3951,7 +3951,8 @@ void bit_scheduler::order_warps() {
         if (++this->bits >= this->gto_to_lrr_bound)
         {
           //this->m_shader->sm_algo[this->get_sid()] = 1; //** on SM level with out it will be on schedular level
-          this->m_shader->sm_algo[0] = 1;
+          //this->m_shader->sm_algo[0] = 1;
+          this->algo_id = 1;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
         }
@@ -3973,7 +3974,8 @@ void bit_scheduler::order_warps() {
         if (--this->bits <= this->lrr_to_gto_bound)
         {
           // this->m_shader->sm_algo[this->get_sid()] = 0; //**
-          this->m_shader->sm_algo[0] = 0;
+          //this->m_shader->sm_algo[0] = 0;
+          this->algo_id = 0;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
         }
@@ -3992,7 +3994,7 @@ void bit_scheduler::order_warps() {
     std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
     //this->algo_id = this->chosen_algo;
     // this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**
-    this->algo_id = this->m_shader->sm_algo[0];
+    //this->algo_id = this->m_shader->sm_algo[0];
     switch (this->algo_id)
     {
     case 0:
@@ -4041,7 +4043,7 @@ float  bit_scheduler::get_gpu_tot_ipc(){
 void bit_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
     //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
-    this->algo_id = this->m_shader->sm_algo[0];
+    //this->algo_id = this->m_shader->sm_algo[0];
     if (this->algo_id == 0)
     {
       gto_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);

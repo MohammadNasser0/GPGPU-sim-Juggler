@@ -1264,7 +1264,7 @@ class bit_scheduler : public gto_scheduler,
     this->prev_ipc = 0;
     this->gto_to_lrr_bound = (this->max_bits / 2) + 1;
     this->lrr_to_gto_bound = (this->max_bits / 2);
-    this->tolerate_n_stalls_on_gto = 8;  //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
+    this->tolerate_n_stalls_on_gto = 10;  //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
     this->tolerate_n_stalls_on_lrr = 5;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
   }
 
