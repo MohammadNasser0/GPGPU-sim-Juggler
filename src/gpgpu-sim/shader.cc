@@ -786,6 +786,8 @@ void shader_core_stats::print(FILE *fout) const {
     fprintf(fout, "num_switches_warp_%d_to_gto: %u \n", i, m_num_switches_to_gto[i]);
   for (unsigned i = 0; i < m_config->num_shader(); i++)
     fprintf(fout, "num_switches_warp_%d_to_lrr: %u \n", i, m_num_switches_to_lrr[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+    fprintf(fout, "num_switches_warp_%d_to_tl: %u \n", i, m_num_switches_to_tl[i]);
   // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
   std::string sched_config = m_config->gpgpu_scheduler_string;
   if (sched_config.find("gto") != std::string::npos)
@@ -3942,17 +3944,18 @@ void bit_scheduler::order_warps() {
   float new_ipc = this->get_gpu_tot_ipc();
   //this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**
   //this->algo_id = this->m_shader->sm_algo[0];
-  if (cycles > this->first_non_stall_cycle)
+  if (cycles > this->first_non_stall_cycle )//&& (cycles % this->predict_cycle) < this->prediction_duration)
   {
     if (this->algo_id == 0)
     {
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))// && new_ipc < this->prev_ipc)
       {
-        if (++this->bits >= this->gto_to_lrr_bound)
+        if (++this->gto_bits > this->gto_bounds)
         {
           //this->m_shader->sm_algo[this->get_sid()] = 1; //** on SM level with out it will be on schedular level
           //this->m_shader->sm_algo[0] = 1;
           this->algo_id = 1;
+          this->lrr_bits = this->lrr_bounds;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
         }
@@ -3961,9 +3964,10 @@ void bit_scheduler::order_warps() {
       }
       else
       {
-        if (this->bits > 0)
+        if (this->gto_bits > 0)
         {
-          this->bits--;
+          this->gto_bits--;
+          this->lrr_to_gto = 0;
         }
       }
     }
@@ -3971,11 +3975,47 @@ void bit_scheduler::order_warps() {
     {
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
       {
-        if (--this->bits <= this->lrr_to_gto_bound)
+        if (++this->lrr_bits > this->lrr_bounds)
         {
           // this->m_shader->sm_algo[this->get_sid()] = 0; //**
           //this->m_shader->sm_algo[0] = 0;
-          this->algo_id = 0;
+          if (this->lrr_to_gto < this->move_to_tl_limits)
+          {
+            this->algo_id = 0;
+            this->gto_bits = this->gto_bounds;
+            this->lrr_to_gto++;
+          }
+          else
+          {
+            this->algo_id = 2;
+            this->tl_bits = this->tl_bounds;
+            this->lrr_to_gto = 0;
+          }
+          this->m_stats->m_num_switches[this->get_sid()]++;
+          this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
+        }
+	//This line is added
+	//new_stalls += this->tolerate_n_stalls_on_lrr;
+      }
+      else
+      {
+        if (this->lrr_bits > 0)
+        {
+          this->lrr_bits--;
+          this->lrr_to_gto = 0;
+        }
+      }
+    }
+    else if (this->algo_id == 2)
+    {
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
+      {
+        if (++this->tl_bits > this->tl_bounds)
+        {
+          // this->m_shader->sm_algo[this->get_sid()] = 0; //**
+          //this->m_shader->sm_algo[0] = 0;
+          this->algo_id = 1;
+          this->lrr_bits = this->lrr_bounds;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
         }
@@ -3984,12 +4024,13 @@ void bit_scheduler::order_warps() {
       }
       else
       {
-        if (this->bits < this->max_bits)
+        if (this->tl_bits > 0)
         {
-          this->bits++;
+          this->tl_bits--;
         }
       }
     }
+    
 
     std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
     //this->algo_id = this->chosen_algo;
