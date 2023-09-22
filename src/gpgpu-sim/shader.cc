@@ -1618,7 +1618,10 @@ void scheduler_unit::cycle() {
     m_stats->shader_cycle_distro[1]++;  // waiting for RAW hazards (possibly due
                                         // to memory)
   else if (!issued_inst)
+   { 
     m_stats->shader_cycle_distro[2]++;  // pipeline stalled
+    m_stats->m_num_sm_stalls[this->get_sid()]++;
+   }
 
   // for RLWS (might cause problems for other warp schedulers)
   // Fixed
@@ -3890,7 +3893,13 @@ void max_scheduler::order_warps() {
   }
   
 }
-
+unsigned long long max_scheduler::get_stalls(){
+  // 31 + 2 used instead of 31 because the number is printed after reducing it by 2
+  return this->m_stats->shader_cycle_distro[2];
+}
+unsigned long long max_scheduler::get_sm_stalls(int sid){
+  return this->m_stats->m_num_sm_stalls[sid];
+}
 void max_scheduler::predict()
 {
   // Get app name
@@ -3976,14 +3985,26 @@ void bit_scheduler::order_warps() {
     {
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))// && new_ipc < this->prev_ipc)
       {
-        if (++this->gto_bits > this->gto_bounds)
+        if (++this->gto_bits > this->gto_bounds )//1 && --this->gto_to_tl <= 0)
         {
           //this->m_shader->sm_algo[this->get_sid()] = 1; //** on SM level with out it will be on schedular level
           //this->m_shader->sm_algo[0] = 1;
-          this->algo_id = 1;
-          this->lrr_bits = this->lrr_bounds;
-          this->m_stats->m_num_switches[this->get_sid()]++;
-          this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
+          if (this->gto_to_tl > 0)//2
+         // if (this->tl_stalls < this->lrr_stalls)//**
+          {
+            this->algo_id = 2;
+            this->tl_bits = this->tl_bounds; //th_bits
+            this->m_stats->m_num_switches[this->get_sid()]++;
+            this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
+            this->gto_to_tl--;
+          }
+          else{
+            this->algo_id = 1;
+            this->lrr_bits = this->lrr_bounds;
+            this->m_stats->m_num_switches[this->get_sid()]++;
+            this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
+            //this->gto_to_tl--;
+          }
         }
 	// This line is added
 	//new_stalls += this->tolerate_n_stalls_on_gto;
@@ -4005,20 +4026,21 @@ void bit_scheduler::order_warps() {
         {
           // this->m_shader->sm_algo[this->get_sid()] = 0; //**
           //this->m_shader->sm_algo[0] = 0;
-          if (this->lrr_to_gto < this->move_to_tl_limits)
-          {
+          //if (this->lrr_to_gto < this->move_to_tl_limits)
+          //{
             this->algo_id = 0;
             this->gto_bits = this->gto_bounds;
             this->lrr_to_gto++;
-          }
-          else
-          {
-            this->algo_id = 2;
-            this->tl_bits = this->tl_bounds;
-            this->lrr_to_gto = 0;
-          }
+            //this->lrr_stalls++;//**
+          //}
+          //else
+          //{
+          //  this->algo_id = 2;
+          //  this->tl_bits = this->tl_bounds;
+          //  this->lrr_to_gto = 0;
+          //}
           this->m_stats->m_num_switches[this->get_sid()]++;
-          this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
+          this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
         }
 	//This line is added
 	//new_stalls += this->tolerate_n_stalls_on_lrr;
@@ -4034,16 +4056,18 @@ void bit_scheduler::order_warps() {
     }
     else if (this->algo_id == 2)
     {
-      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_tl))// && new_ipc < this->prev_ipc)
       {
         if (++this->tl_bits > this->tl_bounds)
         {
           // this->m_shader->sm_algo[this->get_sid()] = 0; //**
           //this->m_shader->sm_algo[0] = 0;
-          this->algo_id = 1;
+          this->algo_id = 1;//**1
           this->lrr_bits = this->lrr_bounds;
+          //this->gto_bits = this->gto_bounds;//**
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
+          this->tl_stalls++;//**
         }
 	//This line is added
 	//new_stalls += this->tolerate_n_stalls_on_lrr;

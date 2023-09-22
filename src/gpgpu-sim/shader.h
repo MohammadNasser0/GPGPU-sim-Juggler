@@ -1116,10 +1116,10 @@ class max_scheduler : public gto_scheduler,
 
     // Do prediction every X cycle
     //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
-    this->sm_execution_cycle_number = 2000;
-    this->sm_execution_cycle_number1 = 2100;
-    this->sm_execution_cycle_number2 = 2200;
-    this->prediction_cycle_number = 2300;
+    this->sm_execution_cycle_number = 200;
+    this->sm_execution_cycle_number1 = 1010;
+    this->sm_execution_cycle_number2 = 1020;
+    this->prediction_cycle_number = 225;
     this->features = std::vector<double>(this->num_of_features, 0);
     this->algo_id = 0; // GTO
     this->chosen_algo = 0;
@@ -1142,6 +1142,8 @@ class max_scheduler : public gto_scheduler,
   void predict();
   
   // get state values
+  unsigned long long get_stalls();
+  unsigned long long get_sm_stalls(int sid);
   void update_features_values();
 
   unsigned long long  get_gpu_tot_sim_insn();
@@ -1244,7 +1246,9 @@ class bit_scheduler : public gto_scheduler,
   unsigned long long prediction_duration;
   int lrr_to_gto;
   int move_to_tl_limits;
-
+  int gto_to_tl;
+  int tl_stalls; //**
+  int lrr_stalls; //**
   bit_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                              Scoreboard *scoreboard, simt_stack **simt,
                              std::vector<shd_warp_t *> *warp,
@@ -1288,6 +1292,9 @@ class bit_scheduler : public gto_scheduler,
     this->tolerate_n_stalls_on_tl = 0; 
     this->lrr_to_gto = 0;
     this->move_to_tl_limits = 10;
+    this->gto_to_tl = 100; //2: BIT10_5_0_BITS_TL_LRR2_FIX
+    this->tl_stalls = 0;//*
+    this->lrr_stalls = 0;//*
   }
 
   unsigned long long get_stalls();
@@ -2498,7 +2505,8 @@ struct shader_core_stats_pod {
   unsigned long long  *m_num_switches;   
   unsigned long long  *m_num_switches_to_gto;   
   unsigned long long  *m_num_switches_to_lrr; 
-  unsigned long long  *m_num_switches_to_tl;    
+  unsigned long long  *m_num_switches_to_tl;  
+  unsigned long long  *m_num_sm_stalls;  
 };
 
 class shader_core_stats : public shader_core_stats_pod {
@@ -2609,6 +2617,7 @@ class shader_core_stats : public shader_core_stats_pod {
     m_num_switches_to_gto = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
     m_num_switches_to_lrr = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
     m_num_switches_to_tl = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
+    m_num_sm_stalls = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
   }
 
   ~shader_core_stats() {
@@ -2623,6 +2632,7 @@ class shader_core_stats : public shader_core_stats_pod {
     free(m_num_switches_to_gto);
     free(m_num_switches_to_lrr);
     free(m_num_switches_to_tl);
+    free(m_num_sm_stalls);
   }
 
   void new_grid() {}
