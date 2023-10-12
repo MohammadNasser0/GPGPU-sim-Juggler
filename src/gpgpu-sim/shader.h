@@ -1245,7 +1245,7 @@ class bit_scheduler : public gto_scheduler,
   unsigned long long predict_cycle;
   unsigned long long prediction_duration;
   int lrr_to_gto;
-  int move_to_tl_limits;
+    int move_to_tl_limits;
   int gto_to_tl;
   int tl_stalls; //**
   int lrr_stalls; //**
@@ -1291,7 +1291,7 @@ class bit_scheduler : public gto_scheduler,
     this->tolerate_n_stalls_on_lrr = 5;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
     this->tolerate_n_stalls_on_tl = 0; 
     this->lrr_to_gto = 0;
-    this->move_to_tl_limits = 10;
+        this->move_to_tl_limits = 10;
     this->gto_to_tl = 100; //2: BIT10_5_0_BITS_TL_LRR2_FIX
     this->tl_stalls = 0;//*
     this->lrr_stalls = 0;//*
@@ -1304,23 +1304,10 @@ class bit_scheduler : public gto_scheduler,
   virtual void order_warps();
   virtual void add_supervised_warp_id(int i) {
     //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
-    if (this->algo_id == 0)
-    {
-      gto_scheduler::add_supervised_warp_id(i);
-    }
-    else if (this->algo_id == 1)
-    {
-      lrr_scheduler::add_supervised_warp_id(i);
-    }
-    else if(this->algo_id == 2)
-    {
+    
       two_level_active_scheduler::add_supervised_warp_id(i);
-    }
-    else
-    {
-      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
-      exit(0);
-    }
+      gto_scheduler::add_supervised_warp_id(i);
+    
   }
   virtual void done_adding_supervised_warps() {
     //this->algo_id = this->m_shader->sm_algo[this->get_sid()];

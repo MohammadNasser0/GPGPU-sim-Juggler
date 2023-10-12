@@ -4003,13 +4003,13 @@ void bit_scheduler::order_warps() {
             this->lrr_bits = this->lrr_bounds;
             this->m_stats->m_num_switches[this->get_sid()]++;
             this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
-            //this->gto_to_tl--;
+                        //this->gto_to_tl--;
           }
         }
 	// This line is added
 	//new_stalls += this->tolerate_n_stalls_on_gto;
       }
-      else
+      else 
       {
         if (this->gto_bits > 0)
         {
@@ -4045,7 +4045,7 @@ void bit_scheduler::order_warps() {
 	//This line is added
 	//new_stalls += this->tolerate_n_stalls_on_lrr;
       }
-      else
+      else 
       {
         if (this->lrr_bits > 0)
         {
@@ -4060,19 +4060,19 @@ void bit_scheduler::order_warps() {
       {
         if (++this->tl_bits > this->tl_bounds)
         {
-          // this->m_shader->sm_algo[this->get_sid()] = 0; //**
+                    // this->m_shader->sm_algo[this->get_sid()] = 0; //**
           //this->m_shader->sm_algo[0] = 0;
           this->algo_id = 1;//**1
           this->lrr_bits = this->lrr_bounds;
           //this->gto_bits = this->gto_bounds;//**
           this->m_stats->m_num_switches[this->get_sid()]++;
-          this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
+          this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
           this->tl_stalls++;//**
-        }
+                  }
 	//This line is added
 	//new_stalls += this->tolerate_n_stalls_on_lrr;
       }
-      else
+      else 
       {
         if (this->tl_bits > 0)
         {
@@ -4082,22 +4082,22 @@ void bit_scheduler::order_warps() {
     }
     
 
-    std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
+    //std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
     //this->algo_id = this->chosen_algo;
     // this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**
     //this->algo_id = this->m_shader->sm_algo[0];
     switch (this->algo_id)
     {
     case 0:
-      std::cout<< "GTO" << std::endl;
+      //std::cout<< "GTO" << std::endl;
       gto_scheduler::order_warps();
       break;
     case 1:
-      std::cout<< "LRR" << std::endl;
+      //std::cout<< "LRR" << std::endl;
       lrr_scheduler::order_warps();
       break;
     case 2:
-      std::cout<< "TL" << std::endl;
+      //std::cout<< "TL" << std::endl;
       two_level_active_scheduler::order_warps();
       break;
     default:
