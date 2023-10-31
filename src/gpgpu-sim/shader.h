@@ -1249,6 +1249,7 @@ class bit_scheduler : public gto_scheduler,
   int gto_to_tl;
   int tl_stalls; //**
   int lrr_stalls; //**
+  int dummy;
   bit_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                              Scoreboard *scoreboard, simt_stack **simt,
                              std::vector<shd_warp_t *> *warp,
@@ -1287,12 +1288,16 @@ class bit_scheduler : public gto_scheduler,
     this->gto_bounds = (this->gto_max_bits_val / 2);
     this->lrr_bounds = (this->lrr_max_bits_val / 2);
     this->tl_bounds = (this->tl_max_bits_val / 2);
-    this->tolerate_n_stalls_on_gto = 10;  //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
-    this->tolerate_n_stalls_on_lrr = 5;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
-    this->tolerate_n_stalls_on_tl = 0; 
+
+    sscanf(config_str, "bit:%d:%d:%d:%d:%d:%d:%d", &dummy,
+                &dummy, &dummy, &this->tolerate_n_stalls_on_gto, &this->tolerate_n_stalls_on_lrr, &this->tolerate_n_stalls_on_tl, &this->gto_to_tl);
+
+    //this->tolerate_n_stalls_on_gto = 0;  //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
+    //this->tolerate_n_stalls_on_lrr = 0;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
+    //this->tolerate_n_stalls_on_tl = 10; 
     this->lrr_to_gto = 0;
         this->move_to_tl_limits = 10;
-    this->gto_to_tl = 100; //2: BIT10_5_0_BITS_TL_LRR2_FIX
+    //this->gto_to_tl = 0; //2: BIT10_5_0_BITS_TL_LRR2_FIX
     this->tl_stalls = 0;//*
     this->lrr_stalls = 0;//*
   }
@@ -1305,8 +1310,23 @@ class bit_scheduler : public gto_scheduler,
   virtual void add_supervised_warp_id(int i) {
     //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
     
-      two_level_active_scheduler::add_supervised_warp_id(i);
+      if (this->algo_id == 0)
+    {
       gto_scheduler::add_supervised_warp_id(i);
+    }
+    else if (this->algo_id == 1)
+    {
+      lrr_scheduler::add_supervised_warp_id(i);
+    }
+    else if(this->algo_id == 2)
+    {
+      two_level_active_scheduler::add_supervised_warp_id(i);
+    }
+    else
+    {
+      std::cout << "Error: The given scheduler '" << this->algo_id << "' is not known" << std::endl;
+      exit(0);
+    }
     
   }
   virtual void done_adding_supervised_warps() {
