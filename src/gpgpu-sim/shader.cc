@@ -779,15 +779,44 @@ void shader_core_stats::print(FILE *fout) const {
   //  fprintf(fout, "shader_cycles_%d: %u \n", i, shader_cycles[i]);
   //for (unsigned i = 0; i < m_config->num_shader(); i++)
   //  fprintf(fout, "shader_ipc_%d: %f \n", i, (float)m_num_sim_insn[i] / shader_cycles[i]);
+  unsigned long long tot_num_switches = 0;
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    fprintf(fout, "num_switches_warp_%d: %u \n", i, m_num_switches[i]);
+    tot_num_switches += m_num_switches[i];
+  }
+
+  unsigned long long tot_num_switches_to_gto = 0;
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    fprintf(fout, "num_switches_warp_%d_to_gto: %u \n", i, m_num_switches_to_gto[i]);
+    tot_num_switches_to_gto += m_num_switches_to_gto[i];
+  }
+
+  unsigned long long tot_num_switches_to_lrr = 0;
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    fprintf(fout, "num_switches_warp_%d_to_lrr: %u \n", i, m_num_switches_to_lrr[i]);
+    tot_num_switches_to_lrr += m_num_switches_to_lrr[i];
+  }
+
+  unsigned long long tot_num_switches_to_tl = 0;
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    fprintf(fout, "num_switches_warp_%d_to_tl: %u \n", i, m_num_switches_to_tl[i]);
+    tot_num_switches_to_tl += m_num_switches_to_tl[i];
+  }
 
   for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "num_switches_warp_%d: %u \n", i, m_num_switches[i]);
-  for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "num_switches_warp_%d_to_gto: %u \n", i, m_num_switches_to_gto[i]);
-  for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "num_switches_warp_%d_to_lrr: %u \n", i, m_num_switches_to_lrr[i]);
-  for (unsigned i = 0; i < m_config->num_shader(); i++)
-    fprintf(fout, "num_switches_warp_%d_to_tl: %u \n", i, m_num_switches_to_tl[i]);
+  {  
+    fprintf(fout, "sched_algo_id_at_warp_%d: %u \n", i, sched_algo_id[i]);
+  }
+
+  fprintf(fout, "tot_num_switches: %u \n", tot_num_switches);
+  fprintf(fout, "tot_num_switches_to_gto: %u \n", tot_num_switches_to_gto);
+  fprintf(fout, "tot_num_switches_to_lrr: %u \n", tot_num_switches_to_lrr);
+  fprintf(fout, "tot_num_switches_to_tl: %u \n", tot_num_switches_to_tl);
+
   // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
   std::string sched_config = m_config->gpgpu_scheduler_string;
   if (sched_config.find("gto") != std::string::npos)
@@ -3993,6 +4022,7 @@ void bit_scheduler::order_warps() {
          // if (this->tl_stalls < this->lrr_stalls)//**
           {
             this->algo_id = 2;
+
             this->tl_bits = this->tl_bounds; //th_bits
             this->m_stats->m_num_switches[this->get_sid()]++;
             this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
@@ -4082,6 +4112,7 @@ void bit_scheduler::order_warps() {
     }
     
 
+    this->m_stats->sched_algo_id[this->get_sid()] = this->algo_id;
     //std::cout<< "EXEC_SM"<< this->get_sid() << "_SH" << this->m_id << "_C" <<cycles << ": ";
     //this->algo_id = this->chosen_algo;
     // this->algo_id = this->m_shader->sm_algo[this->get_sid()]; //**

@@ -2512,7 +2512,8 @@ struct shader_core_stats_pod {
   unsigned long long  *m_num_switches;   
   unsigned long long  *m_num_switches_to_gto;   
   unsigned long long  *m_num_switches_to_lrr; 
-  unsigned long long  *m_num_switches_to_tl;  
+  int  *m_num_switches_to_tl;  
+  unsigned long long  *sched_algo_id;  
   unsigned long long  *m_num_sm_stalls;  
 };
 
@@ -2624,6 +2625,7 @@ class shader_core_stats : public shader_core_stats_pod {
     m_num_switches_to_gto = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
     m_num_switches_to_lrr = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
     m_num_switches_to_tl = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
+    sched_algo_id= (int  *)calloc(config->num_shader(), sizeof(int));
     m_num_sm_stalls = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
   }
 
@@ -2639,6 +2641,7 @@ class shader_core_stats : public shader_core_stats_pod {
     free(m_num_switches_to_gto);
     free(m_num_switches_to_lrr);
     free(m_num_switches_to_tl);
+    free(sched_algo_id);
     free(m_num_sm_stalls);
   }
 
