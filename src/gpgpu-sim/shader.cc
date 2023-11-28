@@ -807,10 +807,47 @@ void shader_core_stats::print(FILE *fout) const {
     tot_num_switches_to_tl += m_num_switches_to_tl[i];
   }
 
+  double avg_num_gto_cycle_over_all_warps = 0;
+  double avg_num_lrr_cycle_over_all_warps = 0;
+  double avg_num_tl_cycle_over_all_warps = 0;
+
+  unsigned long long sum_gto_cylces = 0;
+  unsigned long long sum_lrr_cylces = 0;
+  unsigned long long sum_tl_cylces = 0;
+
   for (unsigned i = 0; i < m_config->num_shader(); i++)
   {  
     fprintf(fout, "sched_algo_id_at_warp_%d: %u \n", i, sched_algo_id[i]);
+    /*switch (sched_algo_id[i])
+    {
+    case 0:
+      m_num_gto_cycles[i]++;
+      break;
+    case 1:
+      m_num_lrr_cycles[i]++;
+      break;
+    case 2:
+      m_num_tl_cycles[i]++;
+      break;
+    
+    default:
+      break;
+    }*/
+    fprintf(fout, "m_num_gto_cycles_warp_%d: %u \n", i, m_num_gto_cycles[i]);
+    fprintf(fout, "m_num_lrr_cycles_warp_%d: %u \n", i, m_num_lrr_cycles[i]);
+    fprintf(fout, "m_num_tl_cycles_warp_%d: %u \n", i, m_num_tl_cycles[i]);
+    sum_gto_cylces += m_num_gto_cycles[i];
+    sum_lrr_cylces += m_num_lrr_cycles[i];
+    sum_tl_cylces += m_num_tl_cycles[i];
   }
+
+  avg_num_gto_cycle_over_all_warps = (double) sum_gto_cylces / m_config->num_shader();
+  avg_num_lrr_cycle_over_all_warps = (double) sum_lrr_cylces / m_config->num_shader();
+  avg_num_tl_cycle_over_all_warps = (double) sum_tl_cylces / m_config->num_shader();
+
+  fprintf(fout, "avg_num_gto_cycle_over_all_warps: %f \n", avg_num_gto_cycle_over_all_warps);
+  fprintf(fout, "avg_num_lrr_cycle_over_all_warps: %f \n", avg_num_lrr_cycle_over_all_warps);
+  fprintf(fout, "avg_num_tl_cycle_over_all_warps: %f \n", avg_num_tl_cycle_over_all_warps);
 
   fprintf(fout, "tot_num_switches: %u \n", tot_num_switches);
   fprintf(fout, "tot_num_switches_to_gto: %u \n", tot_num_switches_to_gto);
@@ -4122,14 +4159,17 @@ void bit_scheduler::order_warps() {
     case 0:
       //std::cout<< "GTO" << std::endl;
       gto_scheduler::order_warps();
+      this->m_stats->m_num_gto_cycles[this->get_sid()]++;
       break;
     case 1:
       //std::cout<< "LRR" << std::endl;
       lrr_scheduler::order_warps();
+      this->m_stats->m_num_lrr_cycles[this->get_sid()]++;
       break;
     case 2:
       //std::cout<< "TL" << std::endl;
       two_level_active_scheduler::order_warps();
+      this->m_stats->m_num_tl_cycles[this->get_sid()]++;
       break;
     default:
       break;
