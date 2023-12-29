@@ -404,7 +404,7 @@ class scheduler_unit {  // this can be copied freely, so can be used in std
   virtual void order_warps() = 0;
 
   int get_schd_id() const { return m_id; }
-
+virtual void do_on_warp_not_issued(){}
  protected:
   virtual void do_on_warp_issued(
       unsigned warp_id, unsigned num_issued,
@@ -1349,6 +1349,8 @@ class bit_scheduler : public gto_scheduler,
       exit(0);
     }
   }
+
+  virtual void do_on_warp_not_issued();
   protected:
   virtual void do_on_warp_issued(
       unsigned warp_id, unsigned num_issued,
