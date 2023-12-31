@@ -2519,7 +2519,7 @@ struct shader_core_stats_pod {
   unsigned long long  *m_num_gto_cycles; 
   unsigned long long  *m_num_lrr_cycles; 
   unsigned long long  *m_num_tl_cycles; 
-  unsigned long long  *m_num_sm_stalls;  
+  unsigned long long  **m_num_sm_stalls;  
 };
 
 class shader_core_stats : public shader_core_stats_pod {
@@ -2634,7 +2634,11 @@ class shader_core_stats : public shader_core_stats_pod {
     m_num_gto_cycles = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
     m_num_lrr_cycles = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
     m_num_tl_cycles = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
-    m_num_sm_stalls = (unsigned long long  *)calloc(config->num_shader(), sizeof(unsigned long long ));
+    m_num_sm_stalls = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+
+    for (int i = 0; i < config->num_shader(); ++i) {
+        m_num_sm_stalls[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+    }
   }
 
   ~shader_core_stats() {
@@ -2653,6 +2657,9 @@ class shader_core_stats : public shader_core_stats_pod {
     free(m_num_gto_cycles);
     free(m_num_lrr_cycles);
     free(m_num_tl_cycles);
+    for (int i = 0; i < m_config->num_shader(); ++i) {
+      free(m_num_sm_stalls[i]);
+    }
     free(m_num_sm_stalls);
   }
 
