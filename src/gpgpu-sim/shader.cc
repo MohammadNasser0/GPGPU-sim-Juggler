@@ -4101,7 +4101,7 @@ unsigned long long bit_scheduler::get_stalls(){
   // 31 + 2 used instead of 31 because the number is printed after reducing it by 2
 
   // stall + scoreboard + idle
-  return this->m_stats->shader_cycle_distro[2] + this->m_stats->shader_cycle_distro[1] + this->m_stats->shader_cycle_distro[0];
+  return this->m_stats->shader_cycle_distro[2];// + this->m_stats->shader_cycle_distro[1] + this->m_stats->shader_cycle_distro[0];
 }
 
 unsigned long long  bit_scheduler::get_gpu_tot_sim_insn(){
