@@ -664,6 +664,10 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &collect_stats_every_x_cycles,
                          "Print the stats after 'X' cycles. Default: 0",
                          "0");
+  option_parser_register(opp, "-collect_stats_every_x_instruction", OPT_INT32,
+                         &collect_stats_every_x_instruction,
+                         "Print the stats after 'X' instruction. Default: 0",
+                         "0");
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -953,6 +957,8 @@ enum divergence_support_t gpgpu_sim::simd_model() const {
 bool gpgpu_sim::collect_stats_every_kernal() const { return m_config.collect_stats_every_kernal; }
 
 unsigned int gpgpu_sim::collect_stats_every_x_cycles() const { return m_config.collect_stats_every_x_cycles; }
+
+unsigned int gpgpu_sim::collect_stats_every_x_instruction() const { return m_config.collect_stats_every_x_instruction; }
 
 void gpgpu_sim_config::init_clock_domains(void) {
   sscanf(gpgpu_clock_domains, "%lf:%lf:%lf:%lf", &core_freq, &icnt_freq,
@@ -1249,9 +1255,14 @@ void gpgpu_sim::gpu_print_stat() {
   FILE *statfout = stdout;
   std::string kernel_info_str;
   unsigned long long total_cycles = gpu_tot_sim_cycle + gpu_sim_cycle;
+  unsigned long long total_instructions = gpu_tot_sim_insn + gpu_sim_insn;
   if (this->collect_stats_every_x_cycles() && total_cycles % this->collect_stats_every_x_cycles() == 0 )
   {
     kernel_info_str = "kernel_name = " + std::to_string(total_cycles) + " \nkernel_launch_uid = \n" ;
+  }
+  else if (this->collect_stats_every_x_instruction() && total_instructions % this->collect_stats_every_x_instruction() == 0 )
+  {
+    kernel_info_str = "kernel_name = " + std::to_string(total_instructions) + " \nkernel_launch_uid = \n" ;
   }
   else
   {
@@ -1340,7 +1351,7 @@ void gpgpu_sim::gpu_print_stat() {
   m_shader_stats->print(stdout);
   int num_clusters = this->m_shader_config->n_simt_clusters;
   int num_core_per_cluster = this->m_shader_config->n_simt_cores_per_cluster;
-  for (int i = 0; i< num_clusters; i++)
+  /*for (int i = 0; i< num_clusters; i++)
   {
     int num_schedulers = this->m_cluster[i]->m_core[0]->schedulers.size();
     int count = 0;
@@ -1360,7 +1371,7 @@ void gpgpu_sim::gpu_print_stat() {
       }
       count++;
     }
-  }
+  }*/
   printf("\n");
 #ifdef GPGPUSIM_POWER_MODEL
   if (m_config.g_power_simulation_enabled) {
@@ -1452,7 +1463,7 @@ void gpgpu_sim::gpu_print_stat() {
 
   time_vector_print();
   fflush(stdout);
-  if (!this->collect_stats_every_x_cycles() || total_cycles % this->collect_stats_every_x_cycles() != 0 )
+  if (!this->collect_stats_every_x_cycles() || total_cycles % this->collect_stats_every_x_cycles() != 0 || !this->collect_stats_every_x_instruction() || total_instructions % this->collect_stats_every_x_instruction() != 0   )
     clear_executed_kernel_info();
 }
 
