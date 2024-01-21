@@ -1407,9 +1407,6 @@ void scheduler_unit::cycle() {
                             pI->space.get_type() == param_space_kernel ||
                             pI->space.get_type() == tex_space ||
                             pI->space.get_type() == shared_space);
-                // printf("actual: %d ---- %d  ---- MEM\n",
-                //        (iter - m_next_cycle_prioritized_warps.begin()),
-                //        *iter);
                 issued_inst = true;
                 warp_inst_issued = true;
                 previous_issued_inst_exec_type = exec_unit_type_t::MEM;
@@ -1484,9 +1481,6 @@ void scheduler_unit::cycle() {
                                        m_id);
                   issued++;
                   chosen_pipline = pI->op;
-                  // printf("actual: %d ---- %d --- SP\n",
-                  //        (iter - m_next_cycle_prioritized_warps.begin()),
-                  //        *iter);
                   issued_inst = true;
                   warp_inst_issued = true;
                   previous_issued_inst_exec_type = exec_unit_type_t::SP;
@@ -1495,9 +1489,6 @@ void scheduler_unit::cycle() {
                                        m_id);
                   issued++;
                   chosen_pipline = pI->op;
-                  // printf("actual: %d ---- %d --- SP-INT\n",
-                  //        (iter - m_next_cycle_prioritized_warps.begin()),
-                  //        *iter);
                   issued_inst = true;
                   warp_inst_issued = true;
                   previous_issued_inst_exec_type = exec_unit_type_t::INT;
@@ -1511,9 +1502,6 @@ void scheduler_unit::cycle() {
                                        m_id);
                   issued++;
                   chosen_pipline = pI->op;
-                  // printf("actual: %d ---- %d ---SFU-DB\n",
-                  //        (iter - m_next_cycle_prioritized_warps.begin()),
-                  //        *iter);
                   issued_inst = true;
                   warp_inst_issued = true;
                   previous_issued_inst_exec_type = exec_unit_type_t::DP;
@@ -1530,9 +1518,6 @@ void scheduler_unit::cycle() {
                                        m_id);
                   issued++;
                   chosen_pipline = pI->op;
-                  // printf("actual: %d ---- %d --- SFU\n",
-                  //       (iter - m_next_cycle_prioritized_warps.begin()),
-                  //       *iter);
                   issued_inst = true;
                   warp_inst_issued = true;
                   previous_issued_inst_exec_type = exec_unit_type_t::SFU;
@@ -1545,9 +1530,6 @@ void scheduler_unit::cycle() {
                                        warp_id, m_id);
                   issued++;
                   chosen_pipline = pI->op;
-                  // printf("actual: %d ---- %d --- OTHER\n",
-                  //       (iter - m_next_cycle_prioritized_warps.begin()),
-                  //       *iter);
                   issued_inst = true;
                   warp_inst_issued = true;
                   previous_issued_inst_exec_type = exec_unit_type_t::TENSOR;
@@ -1570,9 +1552,6 @@ void scheduler_unit::cycle() {
                                        m_id);
                   issued++;
                   chosen_pipline = pI->op;
-                  // printf("actual: %d ---- %d --- OTHER \n",
-                  //       (iter - m_next_cycle_prioritized_warps.begin()),
-                  //       *iter);
                   issued_inst = true;
                   warp_inst_issued = true;
                   previous_issued_inst_exec_type =
@@ -1616,54 +1595,6 @@ void scheduler_unit::cycle() {
            supervised_iter != m_supervised_warps.end(); ++supervised_iter) {
         if (*iter == *supervised_iter) {
           m_last_supervised_issued = supervised_iter;
-          // printf("actual_last: %d ---- %d \n",
-          //        (iter - m_next_cycle_prioritized_warps.begin()), *iter);
-          //  if (!warp(warp_id).waiting() && !warp(warp_id).ibuffer_empty())
-          //{
-          //  const warp_inst_t *inst = warp(warp_id).ibuffer_next_inst();
-          //  switch (inst->op) {
-          //    case NO_OP: {
-          //      printf("%s \n", "actual: NO");
-          //      break;
-          //    }
-          //    case LOAD_OP:
-          //    case STORE_OP:
-          //    case TENSOR_CORE_LOAD_OP:
-          //    case TENSOR_CORE_STORE_OP:
-          //    case MEMORY_BARRIER_OP: {
-          //      if (inst->space.get_type() == const_space ||
-          //          inst->space.get_type() == param_space_kernel ||
-          //          inst->space.get_type() == tex_space ||
-          //          inst->space.get_type() == shared_space) {
-          //        printf("actual: STCMEM \n");
-          //      } else {
-          //        printf("actual: GMEM \n");
-          //      }
-          //      break;
-          //    }
-          //    case SFU_OP:
-          //    case ALU_SFU_OP:
-          //    case DP_OP: {
-          //      printf("actual: SFU \n");
-          //      break;
-          //    }
-          //    case ALU_OP:
-          //    case SP_OP:
-          //    case INTP_OP:
-          //    case BRANCH_OP:
-          //    case BARRIER_OP:
-          //    case CALL_OPS:
-          //    case RET_OPS:
-          //    case EXIT_OPS: {
-          //      printf("actual: SP \n");
-          //      break;
-          //    }
-          //    default: {
-          //      printf("actual: OTHER \n");
-          //      break;
-          //    }
-          //  }
-          //  }
         }
       }
 
@@ -4046,29 +3977,26 @@ void max_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
 // End of max
 
 
-// MAX
+// Juggler
 void bit_scheduler::order_warps() {
   // Get the features
   unsigned long long cycles = this->m_shader->m_gpu->gpu_sim_cycle + this->m_shader->m_gpu->gpu_tot_sim_cycle;
 
   unsigned long long new_stalls = this->get_stalls();
-  if (cycles > this->first_non_stall_cycle )//&& (cycles % this->predict_cycle) < this->prediction_duration)
+  if (cycles > this->first_non_stall_cycle )
   {
     this->m_stats->sched_algo_id[this->get_sid()] = this->algo_id;
     switch (this->algo_id)
     {
     case 0:
-      //std::cout<< "GTO" << std::endl;
       gto_scheduler::order_warps();
       this->m_stats->m_num_gto_cycles[this->get_sid()]++;
       break;
     case 1:
-      //std::cout<< "LRR" << std::endl;
       lrr_scheduler::order_warps();
       this->m_stats->m_num_lrr_cycles[this->get_sid()]++;
       break;
     case 2:
-      //std::cout<< "TL" << std::endl;
       two_level_active_scheduler::order_warps();
       this->m_stats->m_num_tl_cycles[this->get_sid()]++;
       break;
@@ -4087,7 +4015,7 @@ unsigned long long bit_scheduler::get_stalls(){
   // 31 + 2 used instead of 31 because the number is printed after reducing it by 2
 
   // stall + scoreboard + idle
-  return this->m_stats->shader_cycle_distro[2];// + this->m_stats->shader_cycle_distro[1] + this->m_stats->shader_cycle_distro[0];
+  return this->m_stats->shader_cycle_distro[2] + this->m_stats->shader_cycle_distro[1] + this->m_stats->shader_cycle_distro[0];
 }
 
 unsigned long long  bit_scheduler::get_gpu_tot_sim_insn(){
@@ -4105,16 +4033,12 @@ float  bit_scheduler::get_gpu_tot_ipc(){
 
 void bit_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
     const std::vector<shd_warp_t *>::const_iterator &prioritized_iter) {
-    //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
-    //this->algo_id = this->m_shader->sm_algo[0];
 
-  unsigned long long new_stalls = this->get_stalls(); // m_stats->m_num_sm_stalls[this->get_sid()][this->m_id];// this->get_stalls();
-
-  //if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))
+  unsigned long long new_stalls = this->get_stalls();
     this->prev_stalls = new_stalls;
     if (this->algo_id == 0)
     {
-      if (this->gto_bits > 0 /*&& new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto)*/)
+      if (this->gto_bits > 0)
       {
         this->gto_bits--;
         this->lrr_to_gto = 0;
@@ -4123,21 +4047,19 @@ void bit_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
     }
     else if (this->algo_id == 1)
     {
-      if (this->lrr_bits > 0 /*&& new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr) */)
+      if (this->lrr_bits > 0)
       {
         this->lrr_bits--;
         this->lrr_to_gto = 0;
-        //this->prev_stalls = new_stalls;
       }
       lrr_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     }
     else if (this->algo_id == 2)
     {
-      if (this->tl_bits > 0 /*&& new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_tl)*/)
+      if (this->tl_bits > 0)
       {
         this->tl_bits--;
         this->lrr_to_gto = 0;
-        //this->prev_stalls = new_stalls;
       }
       two_level_active_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
     }
@@ -4148,36 +4070,25 @@ void bit_scheduler::do_on_warp_issued(unsigned warp_id, unsigned num_issued,
     }
   }
 void bit_scheduler::do_on_warp_not_issued() {
-  unsigned long long new_stalls = this->get_stalls(); //m_stats->m_num_sm_stalls[this->get_sid()][this->m_id];// this->get_stalls();
+  unsigned long long new_stalls = this->get_stalls();
     if (this->algo_id == 0)
     {
-      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))// && new_ipc < this->prev_ipc)
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))
       {
-        //this->prev_stalls = new_stalls;//55 -> 86, 64 -> 80
-        if (++this->gto_bits > this->gto_bounds )//1 && --this->gto_to_tl <= 0)
+        if (++this->gto_bits > this->gto_bounds )
         {
-          if (this->gto_to_tl > 0)//2
-          {
             this->algo_id = 2;
-            this->tl_bits = this->tl_bounds; //th_bits
+            this->tl_bits = this->tl_bounds; 
             this->m_stats->m_num_switches[this->get_sid()]++;
             this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
             this->gto_to_tl--;
-          }
-          else{
-            this->algo_id = 1;
-            this->lrr_bits = this->lrr_bounds;
-            this->m_stats->m_num_switches[this->get_sid()]++;
-            this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
-          }
         }
       }
     }
     else if (this->algo_id == 1)
     {
-      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))
       {
-        //this->prev_stalls = new_stalls;
         if (++this->lrr_bits > this->lrr_bounds)
         {
             this->algo_id = 0;
@@ -4190,21 +4101,20 @@ void bit_scheduler::do_on_warp_not_issued() {
     }
     else if (this->algo_id == 2)
     {
-      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_tl))// && new_ipc < this->prev_ipc)
+      if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_tl))
       {
-        //this->prev_stalls = new_stalls;
         if (++this->tl_bits > this->tl_bounds)
         {
-          this->algo_id = 1;//**1
+          this->algo_id = 1;
           this->lrr_bits = this->lrr_bounds;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
-          this->tl_stalls++;//**
+          this->tl_stalls++;
                   }
       }
     }
 
-    this->prev_stalls = new_stalls;// 0.96 60_13_3_75
+    this->prev_stalls = new_stalls;
   }
 
 // End of but

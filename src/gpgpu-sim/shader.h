@@ -1272,7 +1272,6 @@ class bit_scheduler : public gto_scheduler,
                        mem_out, id, config_str) {
 
     // Do prediction every X cycle
-    //this->prediction_cycle_number = this->m_shader->m_gpu->collect_stats_every_x_cycles();
     this->algo_id = 0; // GTO
     this->gto_bits = 0;
     this->lrr_bits = 0;
@@ -1292,14 +1291,10 @@ class bit_scheduler : public gto_scheduler,
     sscanf(config_str, "bit:%d:%d:%d:%d:%d:%d:%d", &dummy,
                 &dummy, &dummy, &this->tolerate_n_stalls_on_gto, &this->tolerate_n_stalls_on_lrr, &this->tolerate_n_stalls_on_tl, &this->gto_to_tl);
 
-    //this->tolerate_n_stalls_on_gto = 0;  //11 //11 //10 //10_newLine //9 //10 //8 //10 //10 //12
-    //this->tolerate_n_stalls_on_lrr = 0;  // 6 // 5 // 6 // 5_newLine //5 // 4 //4 // 5 // 8 // 8
-    //this->tolerate_n_stalls_on_tl = 10; 
     this->lrr_to_gto = 0;
-        this->move_to_tl_limits = 10;
-    //this->gto_to_tl = 0; //2: BIT10_5_0_BITS_TL_LRR2_FIX
-    this->tl_stalls = 0;//*
-    this->lrr_stalls = 0;//*
+    this->move_to_tl_limits = 10;
+    this->tl_stalls = 0;
+    this->lrr_stalls = 0;
   }
 
   unsigned long long get_stalls();
@@ -1308,8 +1303,6 @@ class bit_scheduler : public gto_scheduler,
   virtual ~bit_scheduler() {}
   virtual void order_warps();
   virtual void add_supervised_warp_id(int i) {
-    //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
-    
       if (this->algo_id == 0)
     {
       gto_scheduler::add_supervised_warp_id(i);
@@ -1330,7 +1323,6 @@ class bit_scheduler : public gto_scheduler,
     
   }
   virtual void done_adding_supervised_warps() {
-    //this->algo_id = this->m_shader->sm_algo[this->get_sid()];
     if (this->algo_id == 0)
     {
       gto_scheduler::done_adding_supervised_warps();
