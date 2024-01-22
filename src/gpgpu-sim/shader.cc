@@ -808,9 +808,9 @@ void shader_core_stats::print(FILE *fout) const {
     tot_num_switches_to_tl += m_num_switches_to_tl[i];
   }
 
-  double avg_num_gto_cycle_over_all_warps = 0;
-  double avg_num_lrr_cycle_over_all_warps = 0;
-  double avg_num_tl_cycle_over_all_warps = 0;
+  unsigned long long avg_num_gto_cycle_over_all_warps = 0;
+  unsigned long long avg_num_lrr_cycle_over_all_warps = 0;
+  unsigned long long avg_num_tl_cycle_over_all_warps = 0;
 
   unsigned long long sum_gto_cylces = 0;
   unsigned long long sum_lrr_cylces = 0;
@@ -842,9 +842,9 @@ void shader_core_stats::print(FILE *fout) const {
     sum_tl_cylces += m_num_tl_cycles[i];
   }
 
-  avg_num_gto_cycle_over_all_warps = (double) sum_gto_cylces / m_config->num_shader();
-  avg_num_lrr_cycle_over_all_warps = (double) sum_lrr_cylces / m_config->num_shader();
-  avg_num_tl_cycle_over_all_warps = (double) sum_tl_cylces / m_config->num_shader();
+  avg_num_gto_cycle_over_all_warps =  sum_gto_cylces / m_config->num_shader();
+  avg_num_lrr_cycle_over_all_warps =  sum_lrr_cylces / m_config->num_shader();
+  avg_num_tl_cycle_over_all_warps =  sum_tl_cylces / m_config->num_shader();
 
   fprintf(fout, "avg_num_gto_cycle_over_all_warps: %u \n", avg_num_gto_cycle_over_all_warps);
   fprintf(fout, "avg_num_lrr_cycle_over_all_warps: %u \n", avg_num_lrr_cycle_over_all_warps);
@@ -865,6 +865,32 @@ void shader_core_stats::print(FILE *fout) const {
     fprintf(fout, "num_lrr_cycle_over_sched_%d_1: %u \n", i, num_lrr_cycle_over_warps[i][1]);
     fprintf(fout, "num_tl_cycle_over_sched_%d_1: %u \n", i, num_tl_cycle_over_warps[i][1]);
   }
+
+
+  unsigned long long avg_num_gto_stalls_over_all_warps = 0;
+  unsigned long long avg_num_lrr_stalls_over_all_warps = 0;
+  unsigned long long avg_num_tl_stalls_over_all_warps = 0;
+  
+
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  { 
+    fprintf(fout, "num_gto_stalls_over_sched_%d_0: %u \n", i, num_gto_stalls_over_warps[i][0]);
+    fprintf(fout, "num_lrr_stalls_over_sched_%d_0: %u \n", i, num_lrr_stalls_over_warps[i][0]);
+    fprintf(fout, "num_tl_stalls_over_sched_%d_0: %u \n", i, num_tl_stalls_over_warps[i][0]);
+
+    fprintf(fout, "num_gto_stalls_over_sched_%d_1: %u \n", i, num_gto_stalls_over_warps[i][1]);
+    fprintf(fout, "num_lrr_stalls_over_sched_%d_1: %u \n", i, num_lrr_stalls_over_warps[i][1]);
+    fprintf(fout, "num_tl_stalls_over_sched_%d_1: %u \n", i, num_tl_stalls_over_warps[i][1]);
+
+    avg_num_gto_stalls_over_all_warps = avg_num_gto_stalls_over_all_warps + num_gto_stalls_over_warps[i][0] + num_gto_stalls_over_warps[i][1];
+    avg_num_lrr_stalls_over_all_warps = avg_num_lrr_stalls_over_all_warps + num_lrr_stalls_over_warps[i][0] + num_lrr_stalls_over_warps[i][1];
+    avg_num_tl_stalls_over_all_warps = avg_num_tl_stalls_over_all_warps + num_tl_stalls_over_warps[i][0] + num_tl_stalls_over_warps[i][1];
+  }
+
+
+  fprintf(fout, "avg_num_gto_stalls_over_all_warps: %u \n", avg_num_gto_stalls_over_all_warps);
+  fprintf(fout, "avg_num_lrr_stalls_over_all_warps: %u \n", avg_num_lrr_stalls_over_all_warps);
+  fprintf(fout, "avg_num_tl_stalls_over_all_warps: %u \n", avg_num_tl_stalls_over_all_warps);
 
   // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
   std::string sched_config = m_config->gpgpu_scheduler_string;
@@ -4165,6 +4191,7 @@ void bit_scheduler::do_on_warp_not_issued() {
   unsigned long long new_stalls = this->get_stalls(); // m_stats->m_num_sm_stalls[this->get_sid()][this->m_id];// this->get_stalls();
     if (this->algo_id == 0)
     {
+      this->m_stats->num_gto_stalls_over_warps[this->get_sid()][this->m_id]++;
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto))// && new_ipc < this->prev_ipc)
       {
         //this->prev_stalls = new_stalls;//55 -> 86, 64 -> 80
@@ -4172,11 +4199,11 @@ void bit_scheduler::do_on_warp_not_issued() {
         {
           if (this->gto_to_tl > 0)//2
           {
-            this->algo_id = 2;
-            this->tl_bits = this->tl_bounds; //th_bits
+          this->algo_id = 1;
+          this->tl_bits = this->tl_bounds; //th_bits
             this->m_stats->m_num_switches[this->get_sid()]++;
             this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
-            this->gto_to_tl--;
+            //this->gto_to_tl--;
           }
           else{
             this->algo_id = 1;
@@ -4189,12 +4216,13 @@ void bit_scheduler::do_on_warp_not_issued() {
     }
     else if (this->algo_id == 1)
     {
+      this->m_stats->num_lrr_stalls_over_warps[this->get_sid()][this->m_id]++;
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr))// && new_ipc < this->prev_ipc)
       {
         //this->prev_stalls = new_stalls;
         if (++this->lrr_bits > this->lrr_bounds)
         {
-            this->algo_id = 0;
+            this->algo_id = 2;
             this->gto_bits = this->gto_bounds;
             this->lrr_to_gto++;
           this->m_stats->m_num_switches[this->get_sid()]++;
@@ -4204,13 +4232,14 @@ void bit_scheduler::do_on_warp_not_issued() {
     }
     else if (this->algo_id == 2)
     {
+      this->m_stats->num_tl_stalls_over_warps[this->get_sid()][this->m_id]++;
       if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_tl))// && new_ipc < this->prev_ipc)
       {
         //this->prev_stalls = new_stalls;
         if (++this->tl_bits > this->tl_bounds)
         {
-          this->algo_id = 1;//**1
-          this->lrr_bits = this->lrr_bounds;
+            this->algo_id = 0;//**1
+            this->lrr_bits = this->lrr_bounds;
           this->m_stats->m_num_switches[this->get_sid()]++;
           this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
           this->tl_stalls++;//**

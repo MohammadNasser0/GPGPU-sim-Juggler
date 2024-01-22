@@ -2523,6 +2523,9 @@ struct shader_core_stats_pod {
   unsigned long long  **num_gto_cycle_over_warps;
   unsigned long long  **num_lrr_cycle_over_warps;
   unsigned long long  **num_tl_cycle_over_warps;
+  unsigned long long  **num_gto_stalls_over_warps;
+  unsigned long long  **num_lrr_stalls_over_warps;
+  unsigned long long  **num_tl_stalls_over_warps;
 };
 
 class shader_core_stats : public shader_core_stats_pod {
@@ -2652,6 +2655,16 @@ class shader_core_stats : public shader_core_stats_pod {
         num_lrr_cycle_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
         num_tl_cycle_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
     }
+
+    num_gto_stalls_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+    num_lrr_stalls_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+    num_tl_stalls_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+
+    for (int i = 0; i < config->num_shader(); ++i) {
+        num_gto_stalls_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+        num_lrr_stalls_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+        num_tl_stalls_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+    }
     
   }
 
@@ -2684,6 +2697,15 @@ class shader_core_stats : public shader_core_stats_pod {
     free(num_gto_cycle_over_warps);
     free(num_lrr_cycle_over_warps);
     free(num_tl_cycle_over_warps);
+
+    for (int i = 0; i < m_config->num_shader(); ++i) {
+      free(num_gto_stalls_over_warps[i]);
+      free(num_lrr_stalls_over_warps[i]);
+      free(num_tl_stalls_over_warps[i]);
+    }
+    free(num_gto_stalls_over_warps);
+    free(num_lrr_stalls_over_warps);
+    free(num_tl_stalls_over_warps);
   }
 
   void new_grid() {}
