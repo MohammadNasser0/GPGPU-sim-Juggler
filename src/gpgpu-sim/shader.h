@@ -1206,30 +1206,16 @@ class bit_scheduler : public gto_scheduler,
                       public lrr_scheduler,
                       public two_level_active_scheduler {
  public:
-  int gto_bits;
-  int lrr_bits;
-  int tl_bits;
-  int gto_bounds;
-  int lrr_bounds;
-  int tl_bounds;
+  unsigned algo_id;
+  int history_bit;
+  int history_bit_max_bound;
+  int first_non_stall_cycle;
+  unsigned long long prev_stalls;
   int tolerate_n_stalls_on_gto;
   int tolerate_n_stalls_on_lrr;
   int tolerate_n_stalls_on_tl;
-  int gto_max_bits_val;
-  int lrr_max_bits_val;
-  int tl_max_bits_val;
-  unsigned algo_id;
-  int first_non_stall_cycle;
-  unsigned long long prev_stalls;
-  float prev_ipc;
-  unsigned long long predict_cycle;
-  unsigned long long prediction_duration;
-  int lrr_to_gto;
-  int move_to_tl_limits;
-  int gto_to_tl;
-  int tl_stalls;   //**
-  int lrr_stalls;  //**
   int dummy;
+
   bit_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                 Scoreboard *scoreboard, simt_stack **simt,
                 std::vector<shd_warp_t *> *warp, register_set *sp_out,
@@ -1250,30 +1236,15 @@ class bit_scheduler : public gto_scheduler,
             stats, shader, scoreboard, simt, warp, sp_out, dp_out, sfu_out,
             int_out, tensor_core_out, spec_cores_out, mem_out, id, config_str) {
     // Do prediction every X cycle
-    this->algo_id = 0;  // GTO
-    this->gto_bits = 0;
-    this->lrr_bits = 0;
-    this->tl_bits = 0;
-    this->gto_max_bits_val = 3;
-    this->lrr_max_bits_val = 3;
-    this->tl_max_bits_val = 3;
+    this->algo_id = 0; 
     this->first_non_stall_cycle = 0;
-    this->predict_cycle = 1000;
-    this->prediction_duration = 30;
     this->prev_stalls = 0;
-    this->prev_ipc = 0;
-    this->gto_bounds = (this->gto_max_bits_val / 2);
-    this->lrr_bounds = (this->lrr_max_bits_val / 2);
-    this->tl_bounds = (this->tl_max_bits_val / 2);
+    this->history_bit = 1;
+    this->history_bit_max_bound = 1;
 
     sscanf(config_str, "bit:%d:%d:%d:%d:%d:%d:%d", &dummy, &dummy, &dummy,
            &this->tolerate_n_stalls_on_gto, &this->tolerate_n_stalls_on_lrr,
-           &this->tolerate_n_stalls_on_tl, &this->gto_to_tl);
-
-    this->lrr_to_gto = 0;
-    this->move_to_tl_limits = 10;
-    this->tl_stalls = 0;
-    this->lrr_stalls = 0;
+           &this->tolerate_n_stalls_on_tl);
   }
 
   unsigned long long get_stalls();
@@ -1314,30 +1285,6 @@ class bit_scheduler : public gto_scheduler,
   virtual void do_on_warp_issued(
       unsigned warp_id, unsigned num_issued,
       const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
-
- private:
-  std::string get_app_name() {
-    char self_exe_path[1025];
-    std::stringstream exec_link;
-    exec_link << "/proc/self/exe";
-
-    ssize_t path_length =
-        readlink(exec_link.str().c_str(), self_exe_path, 1024);
-    assert(path_length != -1);
-    self_exe_path[path_length] = '\0';
-
-    std::string bin_name = self_exe_path;
-
-    char *buf = strdup(bin_name.c_str());
-    char *token = strtok(buf, "/");
-    char *app_name;
-    while (token != NULL) {
-      app_name = token;
-      token = strtok(NULL, "/");
-    }
-    app_name = strtok(app_name, ".");
-    return app_name;
-  }
 };
 // End of bit
 

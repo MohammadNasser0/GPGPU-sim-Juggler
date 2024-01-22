@@ -4105,22 +4105,10 @@ void bit_scheduler::do_on_warp_issued(
   unsigned long long new_stalls = this->get_stalls();
   this->prev_stalls = new_stalls;
   if (this->algo_id == 0) {
-    if (this->gto_bits > 0) {
-      this->gto_bits--;
-      this->lrr_to_gto = 0;
-    }
     gto_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
   } else if (this->algo_id == 1) {
-    if (this->lrr_bits > 0) {
-      this->lrr_bits--;
-      this->lrr_to_gto = 0;
-    }
     lrr_scheduler::do_on_warp_issued(warp_id, num_issued, prioritized_iter);
   } else if (this->algo_id == 2) {
-    if (this->tl_bits > 0) {
-      this->tl_bits--;
-      this->lrr_to_gto = 0;
-    }
     two_level_active_scheduler::do_on_warp_issued(warp_id, num_issued,
                                                   prioritized_iter);
   } else {
@@ -4128,37 +4116,37 @@ void bit_scheduler::do_on_warp_issued(
               << "' is not known" << std::endl;
     exit(0);
   }
+  if (this->history_bit < this->history_bit_max_bound) {
+    this->history_bit++;
+  }
 }
 void bit_scheduler::do_on_warp_not_issued() {
   unsigned long long new_stalls = this->get_stalls();
   if (this->algo_id == 0) {
     if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_gto)) {
-      if (++this->gto_bits > this->gto_bounds) {
+      if (--this->history_bit < 0) {
+        this->history_bit = 0;
         this->algo_id = 2;
-        this->tl_bits = this->tl_bounds;
         this->m_stats->m_num_switches[this->get_sid()]++;
         this->m_stats->m_num_switches_to_tl[this->get_sid()]++;
-        this->gto_to_tl--;
       }
     }
   } else if (this->algo_id == 1) {
     if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_lrr)) {
-      if (++this->lrr_bits > this->lrr_bounds) {
+       if (--this->history_bit < 0) {
+        this->history_bit = 0;
         this->algo_id = 0;
-        this->gto_bits = this->gto_bounds;
-        this->lrr_to_gto++;
         this->m_stats->m_num_switches[this->get_sid()]++;
         this->m_stats->m_num_switches_to_gto[this->get_sid()]++;
       }
     }
   } else if (this->algo_id == 2) {
     if (new_stalls > (this->prev_stalls + this->tolerate_n_stalls_on_tl)) {
-      if (++this->tl_bits > this->tl_bounds) {
+       if (--this->history_bit < 0) {
+        this->history_bit = 0;
         this->algo_id = 1;
-        this->lrr_bits = this->lrr_bounds;
         this->m_stats->m_num_switches[this->get_sid()]++;
         this->m_stats->m_num_switches_to_lrr[this->get_sid()]++;
-        this->tl_stalls++;
       }
     }
   }
