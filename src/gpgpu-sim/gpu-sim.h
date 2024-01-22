@@ -427,6 +427,7 @@ class gpgpu_sim_config : public power_config,
   // Stat collection configuration
   bool collect_stats_every_kernal;
   unsigned int collect_stats_every_x_cycles;
+  unsigned int collect_stats_every_x_instruction;
 
   friend class gpgpu_sim;
   friend class mlbws_scheduler;
@@ -545,6 +546,7 @@ class gpgpu_sim : public gpgpu_t {
 
   bool collect_stats_every_kernal() const;
   unsigned int collect_stats_every_x_cycles() const;
+  unsigned int collect_stats_every_x_instruction() const;
   // The next three functions added to be used by the functional simulation
   // function
 

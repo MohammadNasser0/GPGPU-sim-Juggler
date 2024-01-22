@@ -98,6 +98,7 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
     bool sim_cycles = false;
     ctx->the_gpgpusim->g_the_gpu->init();
     long long int total_cycles;
+    long long int total_instructions;
     long long int last_printed = -1;
     bool last_none_kernel_printed = false;
     do {
@@ -154,7 +155,21 @@ void *gpgpu_sim_thread_concurrent(void *ctx_ptr) {
           last_none_kernel_printed = true;
         }
       }
-      
+
+      if (ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction())
+      {
+        total_instructions =  ctx->the_gpgpusim->g_the_gpu->gpu_tot_sim_insn + ctx->the_gpgpusim->g_the_gpu->gpu_sim_insn;
+        if ((total_instructions % ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction() == 0) && last_printed != total_instructions && total_instructions >= ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction())
+        {
+          last_printed = total_instructions;
+          printf("The start of %d (%d) cycles stats \n", total_cycles/ ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction(),  ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction());
+          ctx->the_gpgpusim->g_the_gpu->print_stats();
+          //ctx->the_gpgpusim->g_the_gpu->update_stats();
+          //ctx->print_simulation_time();
+          printf("The end of %d (%d) cycles stats \n", total_cycles/ ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction(),  ctx->the_gpgpusim->g_the_gpu->collect_stats_every_x_instruction());
+          last_none_kernel_printed = true;
+        }
+      }
       active = ctx->the_gpgpusim->g_the_gpu->active() ||
                !(ctx->the_gpgpusim->g_stream_manager->empty_protected());
 

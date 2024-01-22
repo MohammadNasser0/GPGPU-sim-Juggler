@@ -780,28 +780,28 @@ void shader_core_stats::print(FILE *fout) const {
   //   shader_cycles[i]);
   unsigned long long tot_num_switches = 0;
   for (unsigned i = 0; i < m_config->num_shader(); i++) {
-    fprintf(fout, "num_switches_warp_%d: %u \n", i, m_num_switches[i]);
+    //fprintf(fout, "num_switches_warp_%d: %u \n", i, m_num_switches[i]);
     tot_num_switches += m_num_switches[i];
   }
 
   unsigned long long tot_num_switches_to_gto = 0;
-  for (unsigned i = 0; i < m_config->num_shader(); i++) {
-    fprintf(fout, "num_switches_warp_%d_to_gto: %u \n", i,
-            m_num_switches_to_gto[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    //fprintf(fout, "num_switches_warp_%d_to_gto: %u \n", i, m_num_switches_to_gto[i]);
     tot_num_switches_to_gto += m_num_switches_to_gto[i];
   }
 
   unsigned long long tot_num_switches_to_lrr = 0;
-  for (unsigned i = 0; i < m_config->num_shader(); i++) {
-    fprintf(fout, "num_switches_warp_%d_to_lrr: %u \n", i,
-            m_num_switches_to_lrr[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    //fprintf(fout, "num_switches_warp_%d_to_lrr: %u \n", i, m_num_switches_to_lrr[i]);
     tot_num_switches_to_lrr += m_num_switches_to_lrr[i];
   }
 
   unsigned long long tot_num_switches_to_tl = 0;
-  for (unsigned i = 0; i < m_config->num_shader(); i++) {
-    fprintf(fout, "num_switches_warp_%d_to_tl: %u \n", i,
-            m_num_switches_to_tl[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    //fprintf(fout, "num_switches_warp_%d_to_tl: %u \n", i, m_num_switches_to_tl[i]);
     tot_num_switches_to_tl += m_num_switches_to_tl[i];
   }
 
@@ -813,8 +813,9 @@ void shader_core_stats::print(FILE *fout) const {
   unsigned long long sum_lrr_cylces = 0;
   unsigned long long sum_tl_cylces = 0;
 
-  for (unsigned i = 0; i < m_config->num_shader(); i++) {
-    fprintf(fout, "sched_algo_id_at_warp_%d: %u \n", i, sched_algo_id[i]);
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  {  
+    //fprintf(fout, "sched_algo_id_at_warp_%d: %u \n", i, sched_algo_id[i]);
     /*switch (sched_algo_id[i])
     {
     case 0:
@@ -856,30 +857,42 @@ void shader_core_stats::print(FILE *fout) const {
   fprintf(fout, "tot_num_switches_to_gto: %u \n", tot_num_switches_to_gto);
   fprintf(fout, "tot_num_switches_to_lrr: %u \n", tot_num_switches_to_lrr);
   fprintf(fout, "tot_num_switches_to_tl: %u \n", tot_num_switches_to_tl);
+ 
+  for (unsigned i = 0; i < m_config->num_shader(); i++)
+  { 
+    fprintf(fout, "num_gto_cycle_over_sched_%d_0: %u \n", i, num_gto_cycle_over_warps[i][0]);
+    fprintf(fout, "num_lrr_cycle_over_sched_%d_0: %u \n", i, num_lrr_cycle_over_warps[i][0]);
+    fprintf(fout, "num_tl_cycle_over_sched_%d_0: %u \n", i, num_tl_cycle_over_warps[i][0]);
+
+    fprintf(fout, "num_gto_cycle_over_sched_%d_1: %u \n", i, num_gto_cycle_over_warps[i][1]);
+    fprintf(fout, "num_lrr_cycle_over_sched_%d_1: %u \n", i, num_lrr_cycle_over_warps[i][1]);
+    fprintf(fout, "num_tl_cycle_over_sched_%d_1: %u \n", i, num_tl_cycle_over_warps[i][1]);
+  }
 
   // We only care about 3 SMs, For GTO -> SM0, LRR -> SM1, TL -> SM2
   std::string sched_config = m_config->gpgpu_scheduler_string;
   if (sched_config.find("gto") != std::string::npos) {
     int i = 0;
-    fprintf(fout, "SM_: %d \n", i);
-    fprintf(fout, "shader_insn_count: %u \n", m_num_sim_insn[i]);
-    fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
-    fprintf(fout, "shader_ipc: %f \n",
-            (float)m_num_sim_insn[i] / shader_cycles[i]);
-  } else if (sched_config.find("lrr") != std::string::npos) {
+    //fprintf(fout, "SM_: %d \n", i);
+    //fprintf(fout, "shader_insn_count: %u \n", m_num_sim_insn[i]);
+    //fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
+    //fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
+  }
+  else if (sched_config.find("lrr") != std::string::npos)
+  {
     int i = 1;
-    fprintf(fout, "SM_: %d \n", i);
-    fprintf(fout, "shader_insn_count: %u \n", m_num_sim_insn[i]);
-    fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
-    fprintf(fout, "shader_ipc: %f \n",
-            (float)m_num_sim_insn[i] / shader_cycles[i]);
-  } else if (sched_config.find("tl") != std::string::npos) {
+    //fprintf(fout, "SM_: %d \n", i);
+    //fprintf(fout, "shader_insn_count: %u \n", m_num_sim_insn[i]);
+    //fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
+    //fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
+  }
+  else if (sched_config.find("tl") != std::string::npos)
+  {
     int i = 2;
-    fprintf(fout, "SM_: %d \n", i);
-    fprintf(fout, "shader_insn_count: %u \n", i, m_num_sim_insn[i]);
-    fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
-    fprintf(fout, "shader_ipc: %f \n",
-            (float)m_num_sim_insn[i] / shader_cycles[i]);
+    //fprintf(fout, "SM_: %d \n", i);
+   // fprintf(fout, "shader_insn_count: %u \n", i, m_num_sim_insn[i]);
+   // fprintf(fout, "shader_cycles: %u \n", shader_cycles[i]);
+    //fprintf(fout, "shader_ipc: %f \n", (float)m_num_sim_insn[i] / shader_cycles[i]);
   }
 
   m_outgoing_traffic_stats->print(fout);
@@ -4058,14 +4071,17 @@ void bit_scheduler::order_warps() {
       case 0:
         gto_scheduler::order_warps();
         this->m_stats->m_num_gto_cycles[this->get_sid()]++;
+        this->m_stats->num_gto_cycle_over_warps[this->get_sid()][this->m_id]++;
         break;
       case 1:
         lrr_scheduler::order_warps();
         this->m_stats->m_num_lrr_cycles[this->get_sid()]++;
+        this->m_stats->num_lrr_cycle_over_warps[this->get_sid()][this->m_id]++;
         break;
       case 2:
         two_level_active_scheduler::order_warps();
         this->m_stats->m_num_tl_cycles[this->get_sid()]++;
+        this->m_stats->num_tl_cycle_over_warps[this->get_sid()][this->m_id]++;
         break;
       default:
         break;
