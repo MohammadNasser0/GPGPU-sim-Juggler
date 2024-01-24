@@ -921,7 +921,7 @@ class karl_scheduler : virtual public scheduler_unit {
 };
 // end KARL
 
-// mlbws Scheduler
+// mlbws Scheduler (Trail: Apply ML model)
 class mlbws_scheduler : public gto_scheduler,
                         public lrr_scheduler,
                         public two_level_active_scheduler {
@@ -1058,7 +1058,7 @@ class mlbws_scheduler : public gto_scheduler,
 };
 // End of mlbws
 
-// max Scheduler
+// max Scheduler (Trial-1: Less than GTO)
 class max_scheduler : public gto_scheduler,
                       public lrr_scheduler,
                       public two_level_active_scheduler {
@@ -1201,7 +1201,7 @@ class max_scheduler : public gto_scheduler,
 };
 // End of max
 
-// bit Scheduler
+// bit Scheduler (Juggler)
 class bit_scheduler : public gto_scheduler,
                       public lrr_scheduler,
                       public two_level_active_scheduler {
