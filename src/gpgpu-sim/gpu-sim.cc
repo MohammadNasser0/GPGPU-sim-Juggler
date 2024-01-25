@@ -664,6 +664,10 @@ void gpgpu_sim_config::reg_options(option_parser_t opp) {
                          &collect_stats_every_x_cycles,
                          "Print the stats after 'X' cycles. Default: 0",
                          "0");
+  option_parser_register(opp, "-collect_stats_every_x_instruction", OPT_INT32,
+                         &collect_stats_every_x_instruction,
+                         "Print the stats after 'X' instruction. Default: 0",
+                         "0");
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -855,6 +859,7 @@ gpgpu_sim::gpgpu_sim(const gpgpu_sim_config &config, gpgpu_context *ctx)
 
   gpu_stall_dramfull = 0;
   gpu_stall_icnt2sh = 0;
+  gpu_stall_icnt2sh_saved = 0;
   partiton_reqs_in_parallel = 0;
   partiton_reqs_in_parallel_total = 0;
   partiton_reqs_in_parallel_util = 0;
@@ -952,6 +957,8 @@ enum divergence_support_t gpgpu_sim::simd_model() const {
 bool gpgpu_sim::collect_stats_every_kernal() const { return m_config.collect_stats_every_kernal; }
 
 unsigned int gpgpu_sim::collect_stats_every_x_cycles() const { return m_config.collect_stats_every_x_cycles; }
+
+unsigned int gpgpu_sim::collect_stats_every_x_instruction() const { return m_config.collect_stats_every_x_instruction; }
 
 void gpgpu_sim_config::init_clock_domains(void) {
   sscanf(gpgpu_clock_domains, "%lf:%lf:%lf:%lf", &core_freq, &icnt_freq,
@@ -1248,9 +1255,14 @@ void gpgpu_sim::gpu_print_stat() {
   FILE *statfout = stdout;
   std::string kernel_info_str;
   unsigned long long total_cycles = gpu_tot_sim_cycle + gpu_sim_cycle;
+  unsigned long long total_instructions = gpu_tot_sim_insn + gpu_sim_insn;
   if (this->collect_stats_every_x_cycles() && total_cycles % this->collect_stats_every_x_cycles() == 0 )
   {
     kernel_info_str = "kernel_name = " + std::to_string(total_cycles) + " \nkernel_launch_uid = \n" ;
+  }
+  else if (this->collect_stats_every_x_instruction() && total_instructions % this->collect_stats_every_x_instruction() == 0 )
+  {
+    kernel_info_str = "kernel_name = " + std::to_string(total_instructions) + " \nkernel_launch_uid = \n" ;
   }
   else
   {
@@ -1276,6 +1288,7 @@ void gpgpu_sim::gpu_print_stat() {
 
   // performance counter for stalls due to congestion.
   printf("gpu_stall_dramfull = %d\n", gpu_stall_dramfull);
+
   printf("gpu_stall_icnt2sh    = %d\n", gpu_stall_icnt2sh);
 
   // printf("partiton_reqs_in_parallel = %lld\n", partiton_reqs_in_parallel);
@@ -1336,6 +1349,30 @@ void gpgpu_sim::gpu_print_stat() {
   shader_print_scheduler_stat(stdout, false);
 
   m_shader_stats->print(stdout);
+  int num_clusters = this->m_shader_config->n_simt_clusters;
+  int num_core_per_cluster = this->m_shader_config->n_simt_cores_per_cluster;
+  /*for (int i = 0; i< num_clusters; i++)
+  {
+    int num_schedulers = this->m_cluster[i]->m_core[0]->schedulers.size();
+    int count = 0;
+    for (int j = 0; j < num_schedulers; j++)
+    {
+      if (this->m_cluster[i]->m_core[0]->schedulers[j]->m_last_supervised_issued != this->m_cluster[i]->m_core[0]->schedulers[j]->m_supervised_warps.end())
+      {
+        unsigned int last_issued_warp_id = (*this->m_cluster[i]->m_core[0]->schedulers[j]->m_last_supervised_issued)->get_warp_id();
+        if (last_issued_warp_id < UINT32_MAX)
+          printf("\ncluster_id_%u_%u_last_issued_warp_id: %u",i, count, last_issued_warp_id + 1);
+        else
+          printf("\ncluster_id_%u_%u_last_issued_warp_id: 0", i, count);
+      }
+      else
+      {
+        printf("\ncluster_id_%u_%u_last_issued_warp_id: 0", i, count);
+      }
+      count++;
+    }
+  }*/
+  printf("\n");
 #ifdef GPGPUSIM_POWER_MODEL
   if (m_config.g_power_simulation_enabled) {
     m_gpgpusim_wrapper->print_power_kernel_stats(
@@ -1426,7 +1463,7 @@ void gpgpu_sim::gpu_print_stat() {
 
   time_vector_print();
   fflush(stdout);
-  if (!this->collect_stats_every_x_cycles() || total_cycles % this->collect_stats_every_x_cycles() != 0 )
+  if (!this->collect_stats_every_x_cycles() || total_cycles % this->collect_stats_every_x_cycles() != 0 || !this->collect_stats_every_x_instruction() || total_instructions % this->collect_stats_every_x_instruction() != 0   )
     clear_executed_kernel_info();
 }
 
