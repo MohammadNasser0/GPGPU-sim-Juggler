@@ -2534,7 +2534,6 @@ bool kaws_scheduler::kaws_priority_func(shd_warp_t *warp1, shd_warp_t *warp2) {
 // end KAWS
 
 // KARL
-
 std::unordered_map<long long, long long>
     karl_scheduler::map_cta_to_num_inst_issued;
 
