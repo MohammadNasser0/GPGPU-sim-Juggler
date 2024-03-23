@@ -461,7 +461,15 @@ class gpgpu_sim_config : public power_config,
   unsigned int gpgpu_compute_capability_minor;
   unsigned long long liveness_message_freq;
 
+  // Stat collection configuration
+  bool collect_stats_every_kernal;
+  unsigned int collect_stats_every_x_cycles;
+  unsigned int collect_stats_every_x_instruction;
+
   friend class gpgpu_sim;
+  friend class mlbws_scheduler;
+  friend class max_scheduler;
+  friend class bit_scheduler;
 };
 
 struct occupancy_stats {
@@ -573,6 +581,10 @@ class gpgpu_sim : public gpgpu_t {
 
   void perf_memcpy_to_gpu(size_t dst_start_addr, size_t count);
 
+
+  bool collect_stats_every_kernal() const;
+  unsigned int collect_stats_every_x_cycles() const;
+  unsigned int collect_stats_every_x_instruction() const;
   // The next three functions added to be used by the functional simulation
   // function
 
@@ -688,6 +700,7 @@ class gpgpu_sim : public gpgpu_t {
   // performance counter for stalls due to congestion.
   unsigned int gpu_stall_dramfull;
   unsigned int gpu_stall_icnt2sh;
+  unsigned int gpu_stall_icnt2sh_saved;
   unsigned long long partiton_reqs_in_parallel;
   unsigned long long partiton_reqs_in_parallel_total;
   unsigned long long partiton_reqs_in_parallel_util;
@@ -722,6 +735,18 @@ class gpgpu_sim : public gpgpu_t {
     m_functional_sim = false;
     m_functional_sim_kernel = NULL;
   }
+  
+  friend class rlws_scheduler;
+
+  friend class kaws_scheduler;
+  
+  friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
+  
+  friend class max_scheduler;
+  
+  friend class bit_scheduler;
 };
 
 class exec_gpgpu_sim : public gpgpu_sim {

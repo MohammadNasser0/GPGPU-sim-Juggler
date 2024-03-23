@@ -978,6 +978,14 @@ void cache_stats::sample_cache_port_utility(bool data_port_busy,
   }
 }
 
+std::vector<std::vector<unsigned long long>> cache_stats::get_stats_array() {
+  return this->m_stats;
+}
+
+std::vector<std::vector<unsigned long long>> cache_stats::get_fail_stats_array() {
+  return this->m_fail_stats;
+}
+
 baseline_cache::bandwidth_management::bandwidth_management(cache_config &config)
     : m_config(config) {
   m_data_port_occupied_cycles = 0;

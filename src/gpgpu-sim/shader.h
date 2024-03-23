@@ -37,19 +37,23 @@
 #include <stdlib.h>
 #include <algorithm>
 #include <bitset>
+#include <chrono>
 #include <deque>
 #include <list>
 #include <map>
+#include <random>
 #include <set>
+#include <thread>
 #include <utility>
 #include <vector>
 
-//#include "../cuda-sim/ptx.tab.h"
+// #include "../cuda-sim/ptx.tab.h"
 
 #include "../abstract_hardware_model.h"
 #include "delayqueue.h"
 #include "dram.h"
 #include "gpu-cache.h"
+#include "l2cache.h"
 #include "mem_fetch.h"
 #include "scoreboard.h"
 #include "stack.h"
@@ -325,9 +329,16 @@ enum concrete_scheduler {
   CONCRETE_SCHEDULER_RRR,
   CONCRETE_SCHEDULER_WARP_LIMITING,
   CONCRETE_SCHEDULER_OLDEST_FIRST,
+  CONCRETE_SCHEDULER_RLWS,
+  CONCRETE_SCHEDULER_KAWS,
+  CONCRETE_SCHEDULER_KARL,
+  CONCRETE_SCHEDULER_MLBWS,
+  CONCRETE_SCHEDULER_BIT,
+  CONCRETE_SCHEDULER_MAX,
   NUM_CONCRETE_SCHEDULERS
 };
-
+static op_type chosen_pipline = op_type::NO_OP;
+static bool is_local = false;
 class scheduler_unit {  // this can be copied freely, so can be used in std
                         // containers.
  public:
@@ -403,6 +414,7 @@ class scheduler_unit {  // this can be copied freely, so can be used in std
   virtual void order_warps() = 0;
 
   int get_schd_id() const { return m_id; }
+  virtual void do_on_warp_not_issued() {}
 
  protected:
   virtual void do_on_warp_issued(
@@ -442,9 +454,11 @@ class scheduler_unit {  // this can be copied freely, so can be used in std
   unsigned m_current_turn_warp;
 
   int m_id;
+
+  friend class gpgpu_sim;
 };
 
-class lrr_scheduler : public scheduler_unit {
+class lrr_scheduler : virtual public scheduler_unit {
  public:
   lrr_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                 Scoreboard *scoreboard, simt_stack **simt,
@@ -462,6 +476,7 @@ class lrr_scheduler : public scheduler_unit {
     m_last_supervised_issued = m_supervised_warps.end();
   }
 };
+
 
 class rrr_scheduler : public scheduler_unit {
  public:
@@ -482,7 +497,7 @@ class rrr_scheduler : public scheduler_unit {
   }
 };
 
-class gto_scheduler : public scheduler_unit {
+class gto_scheduler : virtual public scheduler_unit {
  public:
   gto_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                 Scoreboard *scoreboard, simt_stack **simt,
@@ -520,7 +535,7 @@ class oldest_scheduler : public scheduler_unit {
   }
 };
 
-class two_level_active_scheduler : public scheduler_unit {
+class two_level_active_scheduler : virtual public scheduler_unit {
  public:
   two_level_active_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
                              Scoreboard *scoreboard, simt_stack **simt,
@@ -536,18 +551,34 @@ class two_level_active_scheduler : public scheduler_unit {
         m_pending_warps() {
     unsigned inner_level_readin;
     unsigned outer_level_readin;
-    int ret =
-        sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
-               &inner_level_readin, &outer_level_readin);
+    int ret;
+    std::string sched_str = config_str;
+    if (sched_str.find("two_level_active") != std::string::npos)
+      ret = sscanf(config_str, "two_level_active:%d:%d:%d", &m_max_active_warps,
+                   &inner_level_readin, &outer_level_readin);
+
+    else if (sched_str.find("mlbws") != std::string::npos)
+      ret = sscanf(config_str, "mlbws:%d:%d:%d", &m_max_active_warps,
+                   &inner_level_readin, &outer_level_readin);
+
+    else if (sched_str.find("bit") != std::string::npos)
+      ret = sscanf(config_str, "bit:%d:%d:%d", &m_max_active_warps,
+                   &inner_level_readin, &outer_level_readin);
+
+    else if (sched_str.find("max") != std::string::npos)
+      ret = sscanf(config_str, "max:%d:%d:%d", &m_max_active_warps,
+                   &inner_level_readin, &outer_level_readin);
+
     assert(3 == ret);
     m_inner_level_prioritization =
         (scheduler_prioritization_type)inner_level_readin;
     m_outer_level_prioritization =
         (scheduler_prioritization_type)outer_level_readin;
+    this->scheduler_str = config_str;
   }
   virtual ~two_level_active_scheduler() {}
   virtual void order_warps();
-  void add_supervised_warp_id(int i) {
+  virtual void add_supervised_warp_id(int i) {
     if (m_next_cycle_prioritized_warps.size() < m_max_active_warps) {
       m_next_cycle_prioritized_warps.push_back(&warp(i));
     } else {
@@ -562,12 +593,12 @@ class two_level_active_scheduler : public scheduler_unit {
   virtual void do_on_warp_issued(
       unsigned warp_id, unsigned num_issued,
       const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
-
- private:
+  // private:
   std::deque<shd_warp_t *> m_pending_warps;
   scheduler_prioritization_type m_inner_level_prioritization;
   scheduler_prioritization_type m_outer_level_prioritization;
   unsigned m_max_active_warps;
+  std::string scheduler_str;
 };
 
 // Static Warp Limiting Scheduler
@@ -590,6 +621,704 @@ class swl_scheduler : public scheduler_unit {
   scheduler_prioritization_type m_prioritization;
   unsigned m_num_warps_to_limit;
 };
+
+// RLWS
+double const const_learning_rate = 0.0925;
+double const const_exploration_rate = 0.0375;
+double const const_discount_factor = 0.925;
+double const const_step = 0.0000125;
+
+class rlws_scheduler : virtual public scheduler_unit {
+ public:
+  enum custom_pipeline { NO, SP, SFU, GMEM, STCMEM, OTHER };
+
+  shader_core_stats *stats;
+  shader_core_ctx *shader;
+  Scoreboard *scoreboard;
+  int id;
+  unsigned int callNo;
+
+  std::vector<custom_pipeline> actions;
+
+  int num_of_actions;
+  int num_of_states;
+
+  double learning_rate;
+  double exploration_rate;
+  double discount_factor;
+
+  double step;
+
+  std::vector<std::vector<int>> weights;
+  std::vector<int> state_values;
+
+  int q_value_past;
+  int q_value_current;
+  int action_index;
+  int rl_reward;
+  shd_warp_t *prioritized_warps_head;
+
+  rlws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                 Scoreboard *scoreboard, simt_stack **simt,
+                 std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                 register_set *dp_out, register_set *sfu_out,
+                 register_set *int_out, register_set *tensor_core_out,
+                 std::vector<register_set *> &spec_cores_out,
+                 register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->stats = stats;
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+    this->id = id;
+    this->callNo = 0;
+    actions = {NO, SP, SFU, GMEM, STCMEM, OTHER};
+
+    num_of_actions = int(actions.size());
+    num_of_states = 9;
+
+    learning_rate = const_learning_rate;
+    exploration_rate = const_exploration_rate;
+    discount_factor = const_discount_factor;
+
+    step = const_step;
+
+    weights = std::vector<std::vector<int>>(num_of_actions,
+                                            std::vector<int>(num_of_states, 0));
+
+    // this->init_weights(weights, 10);
+
+    for (int i = 0; i < (int)weights.size(); i++) {
+      for (int j = 0; j < (int)weights[0].size(); j++) {
+        int range = 1 << 4;
+        weights[i][j] = std::rand() % (range * 2 + 1) - range;
+      }
+    }
+
+    state_values = std::vector<int>(num_of_states, 0);
+
+    q_value_past = 1 / (1 - discount_factor);
+    prioritized_warps_head = NULL;
+  }
+
+  // weights and q values
+  void update_weights(int reward);
+  void compute_q_values(std::vector<int> &q_values, std::vector<int> &indices);
+
+  // state values
+  void update_state_values();
+
+  double get_avg_global_mem_latency();
+  double get_l2_miss_percent();
+  double get_num_warps_with_next_inst_as_mem_inst();
+  double get_num_warps_with_ready_alu_inst();
+  double get_num_mem_inst_exec_on_gpu();
+  double get_l1d_miss_percent();
+  double get_num_inst_issued_per_l1d_miss();
+  double get_num_warps_stc_mem_inst();
+  double get_gpu_shd_mem_resource_stall();
+  double get_l1d_total_cache_pending_hits();
+  double get_l1d_pending_hits_per_shd_mem_resource_stall();
+  double get_gpgpu_n_stall_shd_mem();
+  double get_L1D_total_cache_reservation_fails();
+  unsigned int stalls();
+  // utility functions
+  bool should_explore();
+  int get_random_available_pipeline(
+      std::vector<rlws_scheduler::custom_pipeline> piplines);
+  int get_index(std::vector<rlws_scheduler::custom_pipeline> vec,
+                rlws_scheduler::custom_pipeline val);
+  int get_random_action_index();
+  int get_best_action_index(std::vector<int> &q_values);
+  int get_bucket(double value, int num_of_buckets, int max_value);
+  rlws_scheduler::custom_pipeline get_pipeline(const warp_inst_t &inst);
+  rlws_scheduler::custom_pipeline get_pipeline_v2(op_type op);
+  virtual ~rlws_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    m_last_supervised_issued = m_supervised_warps.begin();
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+  // Helper method
+  int base_2_random_number_generator(int maximum) {
+    std::srand(std::time(0));
+    int random = std::rand() % maximum;
+    return (int)pow(2, random);
+  }
+
+  void init_weights(std::vector<std::vector<int>> &weights, int maximum) {
+    for (int i = 0; i < num_of_actions; i++) {
+      for (int j = 0; j < num_of_states; j++) {
+        weights[i][j] = this->base_2_random_number_generator(maximum);
+      }
+    }
+  }
+};
+
+// end RLWS
+
+// KAWS
+
+class kaws_scheduler : public scheduler_unit {
+ public:
+  shader_core_ctx *shader;
+  Scoreboard *scoreboard;
+
+  static std::unordered_map<long long, long long> map_cta_to_num_inst_issued;
+
+  kaws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                 Scoreboard *scoreboard, simt_stack **simt,
+                 std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                 register_set *dp_out, register_set *sfu_out,
+                 register_set *int_out, register_set *tensor_core_out,
+                 std::vector<register_set *> &spec_cores_out,
+                 register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+  }
+
+  static bool kaws_priority_func(shd_warp_t *warp1, shd_warp_t *warp2);
+
+  virtual ~kaws_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    m_last_supervised_issued = m_supervised_warps.begin();
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+};
+
+// end KAWS
+
+// KARL
+
+class karl_scheduler : virtual public scheduler_unit {
+ public:
+  enum custom_pipeline { NO, SP, SFU, GMEM, STCMEM, OTHER };
+
+  static std::unordered_map<long long, long long> map_cta_to_num_inst_issued;
+  int phase;
+
+  shader_core_stats *stats;
+  shader_core_ctx *shader;
+  Scoreboard *scoreboard;
+  int id;
+  unsigned int callNo;
+
+  std::vector<custom_pipeline> actions;
+
+  int num_of_actions;
+  int num_of_states;
+
+  double learning_rate;
+  double exploration_rate;
+  double discount_factor;
+
+  double const_learning_rate;
+  double const_exploration_rate;
+  double const_discount_factor;
+  double const_step;
+
+  double step;
+
+  std::vector<std::vector<int>> weights;
+  std::vector<int> state_values;
+
+  int q_value_past;
+  int q_value_current;
+  int action_index;
+  int rl_reward;
+  shd_warp_t *prioritized_warps_head;
+
+  karl_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                 Scoreboard *scoreboard, simt_stack **simt,
+                 std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                 register_set *dp_out, register_set *sfu_out,
+                 register_set *int_out, register_set *tensor_core_out,
+                 std::vector<register_set *> &spec_cores_out,
+                 register_set *mem_out, int id)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id) {
+    this->stats = stats;
+    this->shader = shader;
+    this->scoreboard = scoreboard;
+    this->id = id;
+    this->callNo = 0;
+    actions = {NO, SP, SFU, GMEM, STCMEM, OTHER};
+
+    phase = 1;
+
+    num_of_actions = int(actions.size());
+    num_of_states = 9;
+
+    const_learning_rate = 0.0925;
+    const_exploration_rate = 0.0425;
+    const_discount_factor = 0.975;
+    const_step = 0.0000125;
+
+    learning_rate = const_learning_rate;
+    exploration_rate = const_exploration_rate;
+    discount_factor = const_discount_factor;
+
+    step = const_step;
+
+    weights = std::vector<std::vector<int>>(num_of_actions,
+                                            std::vector<int>(num_of_states, 0));
+
+    // this->init_weights(weights, 10);
+
+    for (int i = 0; i < (int)weights.size(); i++) {
+      for (int j = 0; j < (int)weights[0].size(); j++) {
+        int range = 1 << 4;
+        weights[i][j] = std::rand() % (range * 2 + 1) - range;
+      }
+    }
+
+    state_values = std::vector<int>(num_of_states, 0);
+
+    q_value_past = 1 / (1 - discount_factor);
+    prioritized_warps_head = NULL;
+  }
+
+  static bool kaws_priority_func(shd_warp_t *warp1, shd_warp_t *warp2);
+
+  // weights and q values
+  void update_weights(int reward);
+  void compute_q_values(std::vector<int> &q_values, std::vector<int> &indices);
+
+  // state values
+  void update_state_values();
+
+  double get_avg_global_mem_latency();
+  double get_l2_miss_percent();
+  double get_num_warps_with_next_inst_as_mem_inst();
+  double get_num_warps_with_ready_alu_inst();
+  double get_num_mem_inst_exec_on_gpu();
+  double get_l1d_miss_percent();
+  double get_num_inst_issued_per_l1d_miss();
+  double get_num_warps_stc_mem_inst();
+  double get_gpu_shd_mem_resource_stall();
+  double get_l1d_total_cache_pending_hits();
+  double get_l1d_pending_hits_per_shd_mem_resource_stall();
+  double get_gpgpu_n_stall_shd_mem();
+  double get_L1D_total_cache_reservation_fails();
+  unsigned int stalls();
+  // utility functions
+  bool should_explore();
+  int get_random_available_pipeline(
+      std::vector<karl_scheduler::custom_pipeline> piplines);
+  int get_index(std::vector<karl_scheduler::custom_pipeline> vec,
+                karl_scheduler::custom_pipeline val);
+  int get_random_action_index();
+  int get_best_action_index(std::vector<int> &q_values);
+  int get_bucket(double value, int num_of_buckets, int max_value);
+  karl_scheduler::custom_pipeline get_pipeline(const warp_inst_t &inst);
+  karl_scheduler::custom_pipeline get_pipeline_v2(op_type op);
+  virtual ~karl_scheduler() {}
+  virtual void order_warps();
+  virtual void done_adding_supervised_warps() {
+    m_last_supervised_issued = m_supervised_warps.begin();
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+  // Helper method
+  int base_2_random_number_generator(int maximum) {
+    std::srand(std::time(0));
+    int random = std::rand() % maximum;
+    return (int)pow(2, random);
+  }
+
+  void init_weights(std::vector<std::vector<int>> &weights, int maximum) {
+    for (int i = 0; i < num_of_actions; i++) {
+      for (int j = 0; j < num_of_states; j++) {
+        weights[i][j] = this->base_2_random_number_generator(maximum);
+      }
+    }
+  }
+};
+// end KARL
+
+// mlbws Scheduler (Trail: Apply ML model)
+class mlbws_scheduler : public gto_scheduler,
+                        public lrr_scheduler,
+                        public two_level_active_scheduler {
+ public:
+  int num_of_features;
+  int prediction_cycle_number;
+  std::vector<double> features;
+  char algo_id;
+  bool first_prediction;
+
+  mlbws_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                  Scoreboard *scoreboard, simt_stack **simt,
+                  std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                  register_set *dp_out, register_set *sfu_out,
+                  register_set *int_out, register_set *tensor_core_out,
+                  std::vector<register_set *> &spec_cores_out,
+                  register_set *mem_out, int id, char *config_str)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        gto_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                      sfu_out, int_out, tensor_core_out, spec_cores_out,
+                      mem_out, id),
+        lrr_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                      sfu_out, int_out, tensor_core_out, spec_cores_out,
+                      mem_out, id),
+        two_level_active_scheduler(
+            stats, shader, scoreboard, simt, warp, sp_out, dp_out, sfu_out,
+            int_out, tensor_core_out, spec_cores_out, mem_out, id, config_str) {
+    this->num_of_features = 12;
+
+    // Do prediction every X cycle
+    // this->prediction_cycle_number =
+    // this->m_shader->m_gpu->collect_stats_every_x_cycles();
+    this->prediction_cycle_number = 10000;
+    this->first_prediction = true;
+    this->features = std::vector<double>(this->num_of_features, 0);
+    this->algo_id = '0';  // GTO
+  }
+
+  // This method connects to python using sockets and get the prediction
+  // The data need not to be processed as this will be done in python.
+  void predict();
+
+  // get state values
+  void update_features_values();
+
+  unsigned long long
+  get_Total_core_cache_fail_stats_breakdown_INST_ACC_R_MSHR_MERGE_ENRTY_FAIL();
+  unsigned long long
+  get_Total_core_cache_stats_breakdown_INST_ACC_R_RESERVATION_FAIL();
+  unsigned long long get_Total_core_cache_stats_breakdown_GLOBAL_ACC_R_HIT();
+  unsigned long long get_gpu_tot_sim_insn();
+  unsigned long long get_gpu_total_sim_rate();
+  unsigned int get_gpu_stall_icnt2sh();
+  double get_partiton_level_parallism_util_total();
+  unsigned long long get_L1I_total_cache_misses();
+  double get_L1C_total_cache_miss_rate();
+  unsigned long long get_L2_total_cache_pending_hits();
+  unsigned long long get_avg_mrq_latency();
+  unsigned long long get_warp_occupancy_distribution(int idx);
+
+  unsigned long long get_L2_cache_stats_breakdown(unsigned access_type,
+                                                  unsigned status);
+
+  unsigned long long get_gpu_tot_occupancy();
+  float get_L2_BW_total();
+  unsigned long long get_L1I_total_cache_accesses();
+  unsigned long long get_L1D_total_cache_misses();
+  unsigned long long get_L1D_total_cache_pending_hits();
+  unsigned long long get_L1D_total_cache_reservation_fails();
+  unsigned long long get_L1C_total_cache_accesses();
+  unsigned long long get_Total_core_cache_stats_breakdown(unsigned access_type,
+                                                          unsigned status);
+  float get_gpu_tot_ipc();
+
+  virtual ~mlbws_scheduler() {}
+  virtual void order_warps();
+  virtual void add_supervised_warp_id(int i) {
+    if (this->algo_id == '0') {
+      gto_scheduler::add_supervised_warp_id(i);
+    } else if (this->algo_id == '1') {
+      lrr_scheduler::add_supervised_warp_id(i);
+    } else if (this->algo_id == '2') {
+      two_level_active_scheduler::add_supervised_warp_id(i);
+    } else {
+      std::cout << "Error: The given scheduler '" << this->algo_id
+                << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+  virtual void done_adding_supervised_warps() {
+    if (this->algo_id == '0') {
+      gto_scheduler::done_adding_supervised_warps();
+    } else if (this->algo_id == '1') {
+      lrr_scheduler::done_adding_supervised_warps();
+    } else if (this->algo_id == '2') {
+      two_level_active_scheduler::done_adding_supervised_warps();
+    } else {
+      std::cout << "Error: The given scheduler '" << this->algo_id
+                << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+
+ private:
+  std::string get_app_name() {
+    char self_exe_path[1025];
+    std::stringstream exec_link;
+    exec_link << "/proc/self/exe";
+
+    ssize_t path_length =
+        readlink(exec_link.str().c_str(), self_exe_path, 1024);
+    assert(path_length != -1);
+    self_exe_path[path_length] = '\0';
+
+    std::string bin_name = self_exe_path;
+
+    char *buf = strdup(bin_name.c_str());
+    char *token = strtok(buf, "/");
+    char *app_name;
+    while (token != NULL) {
+      app_name = token;
+      token = strtok(NULL, "/");
+    }
+    app_name = strtok(app_name, ".");
+    return app_name;
+  }
+};
+// End of mlbws
+
+// max Scheduler (Trial-1: Less than GTO)
+class max_scheduler : public gto_scheduler,
+                      public lrr_scheduler,
+                      public two_level_active_scheduler {
+ public:
+  int num_of_features;
+  int prediction_cycle_number;
+  int sm_execution_cycle_number;
+  int sm_execution_cycle_number1;
+  int sm_execution_cycle_number2;
+  std::vector<double> features;
+  unsigned algo_id;
+  unsigned chosen_algo;
+  bool enable_multi_schedulars;
+  bool first_split;
+  std::vector<int> switch_count;
+  std::vector<float> sm_ipc_hist;
+  std::vector<float> sm_old_ipc;
+  int switch_count_limit;
+  int split_exec_count;
+  int split_exec_min_count;
+  float avarage_val;
+  float gto_ipc_diff;
+  float lrr_ipc_diff;
+  float tl_ipc_diff;
+  max_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                Scoreboard *scoreboard, simt_stack **simt,
+                std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                register_set *dp_out, register_set *sfu_out,
+                register_set *int_out, register_set *tensor_core_out,
+                std::vector<register_set *> &spec_cores_out,
+                register_set *mem_out, int id, char *config_str)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        gto_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                      sfu_out, int_out, tensor_core_out, spec_cores_out,
+                      mem_out, id),
+        lrr_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                      sfu_out, int_out, tensor_core_out, spec_cores_out,
+                      mem_out, id),
+        two_level_active_scheduler(
+            stats, shader, scoreboard, simt, warp, sp_out, dp_out, sfu_out,
+            int_out, tensor_core_out, spec_cores_out, mem_out, id, config_str) {
+    this->num_of_features = 12;
+
+    // Do prediction every X cycle
+    // this->prediction_cycle_number =
+    // this->m_shader->m_gpu->collect_stats_every_x_cycles();
+    this->sm_execution_cycle_number = 200;
+    this->sm_execution_cycle_number1 = 1010;
+    this->sm_execution_cycle_number2 = 1020;
+    this->prediction_cycle_number = 225;
+    this->features = std::vector<double>(this->num_of_features, 0);
+    this->algo_id = 0;  // GTO
+    this->chosen_algo = 0;
+    this->enable_multi_schedulars = true;
+    this->first_split = true;
+    this->switch_count = std::vector<int>(3, 0);
+    this->sm_ipc_hist = std::vector<float>(3, 0);
+    this->sm_old_ipc = std::vector<float>(3, 0);
+    this->switch_count_limit = 3;
+    this->split_exec_count = 0;
+    this->split_exec_min_count = 0;
+    this->avarage_val = 3.0;
+    this->gto_ipc_diff = 0.0;
+    this->lrr_ipc_diff = 0.0;
+    this->tl_ipc_diff = 0.0;
+  }
+
+  // This method connects to python using sockets and get the prediction
+  // The data need not to be processed as this will be done in python.
+  void predict();
+
+  // get state values
+  unsigned long long get_stalls();
+  unsigned long long get_sm_stalls(int sid);
+  void update_features_values();
+
+  unsigned long long get_gpu_tot_sim_insn();
+  float get_gpu_tot_ipc();
+  float get_gpu_sm_ipc(int id);
+
+  virtual ~max_scheduler() {}
+  virtual void order_warps();
+  virtual void add_supervised_warp_id(int i) {
+    if (this->algo_id == 0) {
+      gto_scheduler::add_supervised_warp_id(i);
+    } else if (this->algo_id == 1) {
+      lrr_scheduler::add_supervised_warp_id(i);
+    } else if (this->algo_id == 2) {
+      two_level_active_scheduler::add_supervised_warp_id(i);
+    } else {
+      std::cout << "Error: The given scheduler '" << this->algo_id
+                << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+  virtual void done_adding_supervised_warps() {
+    if (this->algo_id == 0) {
+      gto_scheduler::done_adding_supervised_warps();
+    } else if (this->algo_id == 1) {
+      lrr_scheduler::done_adding_supervised_warps();
+    } else if (this->algo_id == 2) {
+      two_level_active_scheduler::done_adding_supervised_warps();
+    } else {
+      std::cout << "Error: The given scheduler '" << this->algo_id
+                << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+
+ private:
+  std::string get_app_name() {
+    char self_exe_path[1025];
+    std::stringstream exec_link;
+    exec_link << "/proc/self/exe";
+
+    ssize_t path_length =
+        readlink(exec_link.str().c_str(), self_exe_path, 1024);
+    assert(path_length != -1);
+    self_exe_path[path_length] = '\0';
+
+    std::string bin_name = self_exe_path;
+
+    char *buf = strdup(bin_name.c_str());
+    char *token = strtok(buf, "/");
+    char *app_name;
+    while (token != NULL) {
+      app_name = token;
+      token = strtok(NULL, "/");
+    }
+    app_name = strtok(app_name, ".");
+    return app_name;
+  }
+};
+// End of max
+
+// bit Scheduler (Juggler)
+class bit_scheduler : public gto_scheduler,
+                      public lrr_scheduler,
+                      public two_level_active_scheduler {
+ public:
+  unsigned algo_id;
+  int history_bit;
+  int history_bit_max_bound;
+  int first_non_stall_cycle;
+  unsigned long long prev_stalls;
+  int tolerate_n_stalls_on_gto;
+  int tolerate_n_stalls_on_lrr;
+  int tolerate_n_stalls_on_tl;
+  int dummy;
+
+  bit_scheduler(shader_core_stats *stats, shader_core_ctx *shader,
+                Scoreboard *scoreboard, simt_stack **simt,
+                std::vector<shd_warp_t *> *warp, register_set *sp_out,
+                register_set *dp_out, register_set *sfu_out,
+                register_set *int_out, register_set *tensor_core_out,
+                std::vector<register_set *> &spec_cores_out,
+                register_set *mem_out, int id, char *config_str)
+      : scheduler_unit(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                       sfu_out, int_out, tensor_core_out, spec_cores_out,
+                       mem_out, id),
+        gto_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                      sfu_out, int_out, tensor_core_out, spec_cores_out,
+                      mem_out, id),
+        lrr_scheduler(stats, shader, scoreboard, simt, warp, sp_out, dp_out,
+                      sfu_out, int_out, tensor_core_out, spec_cores_out,
+                      mem_out, id),
+        two_level_active_scheduler(
+            stats, shader, scoreboard, simt, warp, sp_out, dp_out, sfu_out,
+            int_out, tensor_core_out, spec_cores_out, mem_out, id, config_str) {
+    // Do prediction every X cycle
+    this->algo_id = 0; 
+    this->first_non_stall_cycle = 0;
+    this->prev_stalls = 0;
+    this->history_bit = 1;
+    this->history_bit_max_bound = 1;
+
+    sscanf(config_str, "bit:%d:%d:%d:%d:%d:%d:%d", &dummy, &dummy, &dummy,
+           &this->tolerate_n_stalls_on_gto, &this->tolerate_n_stalls_on_lrr,
+           &this->tolerate_n_stalls_on_tl);
+  }
+
+  unsigned long long get_stalls();
+  unsigned long long get_gpu_tot_sim_insn();
+  float get_gpu_tot_ipc();
+  virtual ~bit_scheduler() {}
+  virtual void order_warps();
+  virtual void add_supervised_warp_id(int i) {
+    if (this->algo_id == 0) {
+      gto_scheduler::add_supervised_warp_id(i);
+    } else if (this->algo_id == 1) {
+      lrr_scheduler::add_supervised_warp_id(i);
+    } else if (this->algo_id == 2) {
+      two_level_active_scheduler::add_supervised_warp_id(i);
+    } else {
+      std::cout << "Error: The given scheduler '" << this->algo_id
+                << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+  virtual void done_adding_supervised_warps() {
+    if (this->algo_id == 0) {
+      gto_scheduler::done_adding_supervised_warps();
+    } else if (this->algo_id == 1) {
+      lrr_scheduler::done_adding_supervised_warps();
+    } else if (this->algo_id == 2) {
+      two_level_active_scheduler::done_adding_supervised_warps();
+    } else {
+      std::cout << "Error: The given scheduler '" << this->algo_id
+                << "' is not known" << std::endl;
+      exit(0);
+    }
+  }
+
+  virtual void do_on_warp_not_issued();
+
+ protected:
+  virtual void do_on_warp_issued(
+      unsigned warp_id, unsigned num_issued,
+      const std::vector<shd_warp_t *>::const_iterator &prioritized_iter);
+};
+// End of bit
 
 class opndcoll_rfu_t {  // operand collector based register file unit
  public:
@@ -1790,6 +2519,21 @@ struct shader_core_stats_pod {
   unsigned *gpgpu_n_shmem_bank_access;
   long *n_simt_to_mem;  // Interconnect power stats
   long *n_mem_to_simt;
+  unsigned long long  *m_num_switches;   
+  unsigned long long  *m_num_switches_to_gto;   
+  unsigned long long  *m_num_switches_to_lrr; 
+  unsigned long long  *m_num_switches_to_tl;  
+  int  *sched_algo_id;  
+  unsigned long long  *m_num_gto_cycles; 
+  unsigned long long  *m_num_lrr_cycles; 
+  unsigned long long  *m_num_tl_cycles; 
+  unsigned long long  **m_num_sm_stalls;  
+  unsigned long long  **num_gto_cycle_over_warps;
+  unsigned long long  **num_lrr_cycle_over_warps;
+  unsigned long long  **num_tl_cycle_over_warps;
+  unsigned long long  **num_gto_stalls_over_warps;
+  unsigned long long  **num_lrr_stalls_over_warps;
+  unsigned long long  **num_tl_stalls_over_warps;
 };
 
 class shader_core_stats : public shader_core_stats_pod {
@@ -1919,6 +2663,48 @@ class shader_core_stats : public shader_core_stats_pod {
 
     m_shader_dynamic_warp_issue_distro.resize(config->num_shader());
     m_shader_warp_slot_issue_distro.resize(config->num_shader());
+    m_num_switches = (unsigned long long *)calloc(config->num_shader(),
+                                                  sizeof(unsigned long long));
+    m_num_switches_to_gto = (unsigned long long *)calloc(
+        config->num_shader(), sizeof(unsigned long long));
+    m_num_switches_to_lrr = (unsigned long long *)calloc(
+        config->num_shader(), sizeof(unsigned long long));
+    m_num_switches_to_tl = (unsigned long long *)calloc(
+        config->num_shader(), sizeof(unsigned long long));
+    sched_algo_id = (int *)calloc(config->num_shader(), sizeof(int));
+    m_num_gto_cycles = (unsigned long long *)calloc(config->num_shader(),
+                                                    sizeof(unsigned long long));
+    m_num_lrr_cycles = (unsigned long long *)calloc(config->num_shader(),
+                                                    sizeof(unsigned long long));
+    m_num_tl_cycles = (unsigned long long *)calloc(config->num_shader(),
+                                                   sizeof(unsigned long long));
+    m_num_sm_stalls = (unsigned long long **)calloc(
+        config->num_shader(), sizeof(unsigned long long *));
+
+    for (int i = 0; i < config->num_shader(); ++i) {
+        m_num_sm_stalls[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+    }
+    
+    num_gto_cycle_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+    num_lrr_cycle_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+    num_tl_cycle_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+
+    for (int i = 0; i < config->num_shader(); ++i) {
+        num_gto_cycle_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+        num_lrr_cycle_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+        num_tl_cycle_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+    }
+
+    num_gto_stalls_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+    num_lrr_stalls_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+    num_tl_stalls_over_warps = (unsigned long long  **)calloc(config->num_shader(), sizeof(unsigned long long *));
+
+    for (int i = 0; i < config->num_shader(); ++i) {
+        num_gto_stalls_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+        num_lrr_stalls_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+        num_tl_stalls_over_warps[i] = (unsigned long long*)calloc(config->gpgpu_num_sched_per_core, sizeof(unsigned long long));
+    }
+    
   }
 
   ~shader_core_stats() {
@@ -1971,6 +2757,36 @@ class shader_core_stats : public shader_core_stats_pod {
     free(m_n_diverge);
     free(shader_cycle_distro);
     free(last_shader_cycle_distro);
+    free(m_num_switches);
+    free(m_num_switches_to_gto);
+    free(m_num_switches_to_lrr);
+    free(m_num_switches_to_tl);
+    free(sched_algo_id);
+    free(m_num_gto_cycles);
+    free(m_num_lrr_cycles);
+    free(m_num_tl_cycles);
+    for (int i = 0; i < m_config->num_shader(); ++i) {
+      free(m_num_sm_stalls[i]);
+    }
+    free(m_num_sm_stalls);
+
+    for (int i = 0; i < m_config->num_shader(); ++i) {
+      free(num_gto_cycle_over_warps[i]);
+      free(num_lrr_cycle_over_warps[i]);
+      free(num_tl_cycle_over_warps[i]);
+    }
+    free(num_gto_cycle_over_warps);
+    free(num_lrr_cycle_over_warps);
+    free(num_tl_cycle_over_warps);
+
+    for (int i = 0; i < m_config->num_shader(); ++i) {
+      free(num_gto_stalls_over_warps[i]);
+      free(num_lrr_stalls_over_warps[i]);
+      free(num_tl_stalls_over_warps[i]);
+    }
+    free(num_gto_stalls_over_warps);
+    free(num_lrr_stalls_over_warps);
+    free(num_tl_stalls_over_warps);
   }
 
   void new_grid() {}
@@ -2009,6 +2825,16 @@ class shader_core_stats : public shader_core_stats_pod {
   friend class scheduler_unit;
   friend class TwoLevelScheduler;
   friend class LooseRoundRobbinScheduler;
+
+  friend class rlws_scheduler;
+
+  friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
+
+  friend class max_scheduler;
+
+  friend class bit_scheduler;
 };
 
 class memory_config;
@@ -2508,6 +3334,8 @@ class shader_core_ctx : public core_t {
   // run on this shader, where the warp_id is the static warp slot.
   unsigned m_dynamic_warp_id;
 
+  unsigned *sm_algo;
+
   // Jin: concurrent kernels on a sm
  public:
   bool can_issue_1block(kernel_info_t &kernel);
@@ -2522,6 +3350,18 @@ class shader_core_ctx : public core_t {
   unsigned int m_occupied_ctas;
   std::bitset<MAX_THREAD_PER_SM> m_occupied_hwtid;
   std::map<unsigned int, unsigned int> m_occupied_cta_to_hwtid;
+
+  friend class rlws_scheduler;
+
+  friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
+
+  friend class max_scheduler;
+
+  friend class bit_scheduler;
+
+  friend class gpgpu_sim;
 };
 
 class exec_shader_core_ctx : public shader_core_ctx {
@@ -2617,6 +3457,18 @@ class simt_core_cluster {
   unsigned m_cta_issue_next_core;
   std::list<unsigned> m_core_sim_order;
   std::list<mem_fetch *> m_response_fifo;
+
+  friend class rlws_scheduler;
+
+  friend class karl_scheduler;
+
+  friend class mlbws_scheduler;
+
+  friend class max_scheduler;
+
+  friend class bit_scheduler;
+
+  friend class gpgpu_sim;
 };
 
 class exec_simt_core_cluster : public simt_core_cluster {

@@ -1217,6 +1217,9 @@ class cache_stats {
 
   void sample_cache_port_utility(bool data_port_busy, bool fill_port_busy);
 
+  std::vector<std::vector<unsigned long long>> get_stats_array();
+  std::vector<std::vector<unsigned long long>> get_fail_stats_array();
+
  private:
   bool check_valid(int type, int status) const;
   bool check_fail_valid(int type, int fail) const;
